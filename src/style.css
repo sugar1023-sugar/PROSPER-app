@@ -1,0 +1,51 @@
+body {
+  background: #f0f2f5;
+  font-family: Arial, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+}
+
+.profile-card {
+  background: white;
+  width: 320px;
+  padding: 20px;
+  text-align: center;
+  border-radius: 15px;
+  box-shadow: 0 4px 15px #ccc;
+}
+
+.cover {
+  height: 100px;
+  background: #4267b2;
+  border-radius: 10px;
+}
+
+.avatar {
+  background: #4267b2;
+  color: white;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  margin: -35px auto 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 30px;
+}
+
+button {
+  background: #4267b2;
+  color: white;
+  border: none;
+  padding: 10px 25px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.stats {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 20px;
+}
