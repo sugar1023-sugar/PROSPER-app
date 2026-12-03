@@ -104,3 +104,15 @@ h1 {
 .dark-dashboard .text-muted {
   color: #9ca3af !important;
 }
+select {
+  width: 100%;
+  max-width: 400px;
+  padding: 12px 15px;
+  margin: 10px auto 20px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 16px;
+  display: block;
+  cursor: pointer;
+  background-color: white;
+}

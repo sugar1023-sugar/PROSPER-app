@@ -1,5 +1,8 @@
 
 import React, { useState, useEffect } from 'react';
+import Cart from './components/Cart';
+import Navbar from './components/Navbar';
+import Hero from './components/Hero';
 import Header from './components/Header';
 import CounterDisplay from './components/CounterDisplay';
 import ProgressBar from './components/ProgressBar';
@@ -7,9 +10,41 @@ import CounterButtons from './components/CounterButtons';
 import StatsCards from './components/StatsCards';
 import CounterHistory from './components/CounterHistory';
 import ResetConfirmation from './components/ResetConfirmation';
+import Products, { type Product, type CartItem } from './components/Products';
 
 function App() {
 
+const [showCart, setShowCart] = useState(false);
+const [cart, setCart] = useState<CartItem[]>([]);
+  const addToCart = (product: Product) => {
+  setCart(prev => {
+    const existingProduct = prev.find(
+      item => item.id === product.id
+    );
+
+    if (existingProduct) {
+      return prev.map(item =>
+        item.id === product.id
+          ? { ...item, quantity: item.quantity + 1 }
+          : item
+      );
+    }
+
+    return [...prev, { ...product, quantity: 1 }];
+  });
+};
+  const removeFromCart = (index: number) => {
+  setCart(prev => prev.filter((_, i) => i !== index));
+};
+const updateQuantity = (index: number, quantity: number) => {
+  setCart(prev =>
+    prev.map((item, i) =>
+      i === index
+        ? { ...item, quantity: Math.max(1, quantity) }
+        : item
+    )
+  );
+};
   const [count, setCount] = useState<number>(() => {
     const savedCount = localStorage.getItem('counter');
 
@@ -52,9 +87,28 @@ const confirmReset = () => {
 };
 
   return (
+    
 <div className={`container py-5 ${darkMode ? 'dark-dashboard' : 'light-dashboard'}`}>
-      <Header />
-      <div className="text-end mb-3">
+<Navbar onCartClick={() => setShowCart(!showCart)} />
+
+{showCart && (
+  <Cart
+    cart={cart}
+    onRemove={removeFromCart}
+    onUpdateQuantity={updateQuantity}
+  />
+)}
+
+<Hero />
+<Products onAddToCart={addToCart} />
+
+{showCart && (
+  <Cart
+  cart={cart}
+  onRemove={removeFromCart}
+  onUpdateQuantity={updateQuantity}
+/>
+)}     <div className="text-end mb-3">
   <button
     className="btn btn-dark"
     onClick={() => setDarkMode(!darkMode)}

@@ -1,51 +1,218 @@
+
+/* TechStore General Styling */
+
 body {
-  background: #f0f2f5;
+  margin: 0;
   font-family: Arial, sans-serif;
+  background-color: #f5f7fa;
+  color: #222;
+}
+
+/* Navbar */
+
+.navbar {
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
-  min-height: 100vh;
-}
-
-.profile-card {
-  background: white;
-  width: 320px;
-  padding: 20px;
-  text-align: center;
-  border-radius: 15px;
-  box-shadow: 0 4px 15px #ccc;
-}
-
-.cover {
-  height: 100px;
-  background: #4267b2;
-  border-radius: 10px;
-}
-
-.avatar {
-  background: #4267b2;
+  background-color: #101827;
   color: white;
-  width: 70px;
-  height: 70px;
-  border-radius: 50%;
-  margin: -35px auto 10px;
+  padding: 20px 40px;
+}
+
+
+.navbar h2 {
+  color: #00bcd4;
+}
+
+.navbar ul {
   display: flex;
-  justify-content: center;
-  align-items: center;
-  font-size: 30px;
+  gap: 25px;
+  list-style: none;
+  margin: 0;
 }
 
-button {
-  background: #4267b2;
-  color: white;
+.navbar li {
+  cursor: pointer;
+}
+
+.navbar button {
+  background-color: #00bcd4;
   border: none;
-  padding: 10px 25px;
+  padding: 10px 20px;
   border-radius: 5px;
   cursor: pointer;
 }
 
-.stats {
+/* Hero Section */
+
+.hero {
+  background: linear-gradient(120deg, #101827, #164e63);
+  color: white;
+  padding: 90px 40px;
+  text-align: center;
+}
+
+.hero h1 {
+  font-size: 45px;
+}
+
+.hero h2 {
+  color: #00bcd4;
+}
+
+.hero p {
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.shop-btn {
+  background-color: #00bcd4;
+  color: #101827;
+  padding: 14px 30px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+/* Products Section */
+
+.products {
+  padding: 60px 30px;
+  text-align: center;
+}
+
+.products h2 {
+  font-size: 32px;
+}
+
+.product-container {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 25px;
+  margin-top: 35px;
+}
+
+ 
+  .product-card {
+  background-color: white;
+  padding: 20px;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  text-align: center;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.product-card:hover {
+  transform: translateY(-8px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+}
+
+.product-card h3 {
+  color: #164e63;
+}
+
+.product-card h4 {
+  color: #008c9e;
+}
+
+.product-card button {
+  background-color: #007bff;
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 15px;
+  transition: background-color 0.3s ease;
+}
+
+.product-card button:hover {
+  background-color: #0056b3;
+}
+
+.product-image {
+  width: 100%;
+  height: 180px;
+  object-fit: contain;
+  margin-bottom: 15px;
+  border-radius: 8px;
+}
+.product-badge {
+  display: inline-block;
+  background-color: #ff5722;
+  color: white;
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+  margin-bottom: 10px;
+}
+.search-input {
+  width: 100%;
+  max-width: 400px;
+  padding: 12px 15px;
+  margin: 20px auto;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 16px;
+  display: block;
+  /* Product Details Popup */
+.product-details {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.7);
   display: flex;
-  justify-content: space-around;
-  margin-top: 20px;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+.product-details-content {
+  background: white;
+  padding: 30px;
+  border-radius: 12px;
+  width: 90%;
+  max-width: 450px;
+  text-align: center;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.product-details-content img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.product-details-content h2 {
+  color: #164e63;
+}
+
+.product-details-content h3 {
+  color: #008c9e;
+}
+}
+.product-details-content button {
+  background-color: #007bff;
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  margin: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 15px;
+  transition: background-color 0.3s ease;
+}
+
+.product-details-content button:hover {
+  background-color: #0056b3;
+}.product-card .rating {
+  color: #f59e0b;
+  font-size: 18px;
+  font-weight: bold;
 }
