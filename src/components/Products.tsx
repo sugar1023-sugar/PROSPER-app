@@ -1,6 +1,5 @@
 
-import React, { useState } from 'react';
-
+import React, { useState, useEffect, useRef } from 'react';
 export type Product = {
   id: number;
   name: string;
@@ -17,10 +16,21 @@ export type CartItem = Product & {
 
 type ProductsProps = {
   onAddToCart: (product: Product) => void;
+  searchTerm: string;
 };
 
-function Products({ onAddToCart }: ProductsProps) {
-  const [searchTerm, setSearchTerm] = useState('');
+function Products({ onAddToCart, searchTerm }: ProductsProps) {
+  const productsRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (searchTerm.trim()) {
+      productsRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }
+  }, [searchTerm]);
+
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [sortOrder, setSortOrder] = useState('default');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -33,9 +43,28 @@ function Products({ onAddToCart }: ProductsProps) {
       name: 'Smartphone',
       price: 250000,
       rating: 4.5,
-      category: 'Mobile Devices',
+category: 'Smartphones',
       image: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500',
       description: 'A modern smartphone with excellent camera quality and performance.',
+    },
+    
+        {
+      id: 5,
+      name: 'iPhone 14 Pro',
+      price: 850000,
+      rating: 4.8,
+category: 'Smartphones',
+      image: 'https://images.unsplash.com/photo-1678652197831-2d180705cd2c?w=500',
+      description: 'Apple iPhone 14 Pro with an advanced camera system and powerful performance.',
+    },
+    {
+      id: 6,
+      name: 'iPhone 14 Pro Max',
+      price: 950000,
+      rating: 4.9,
+category: 'Smartphones',
+      image: 'https://images.unsplash.com/photo-1678652197831-2d180705cd2c?w=500',
+      description: 'Apple iPhone 14 Pro Max with a large display, excellent cameras and powerful performance.',
     },
     {
       id: 2,
@@ -93,18 +122,74 @@ function Products({ onAddToCart }: ProductsProps) {
   });
 
   return (
-    <section className="products">
-      <h2>Our Products</h2>
+<section className="products" ref={productsRef}>
+    <div className="shop-categories">
+      <h2>Shop by Category</h2>
+
+      <div className="category-cards">
+
+<div
+  className="category-card"
+  onClick={() => {
+    setSelectedCategory('Smartphones');
+    document.getElementById('product-list')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }}
+>              <img src="https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500" alt="Smartphones" />
+          <h3>Smartphones</h3>
+        </div>
+
+<div
+  className="category-card"
+  onClick={() => {
+    setSelectedCategory('Computers');
+    document.getElementById('product-list')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }}
+>
+              <img src="https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=500" alt="Laptops" />
+          <h3>Laptops</h3>
+        </div>
+
+<div
+  className="category-card"
+  onClick={() => {
+    setSelectedCategory('Audio Devices');
+    document.getElementById('product-list')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }}
+>
+              <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500" alt="Headphones" />
+          <h3>Headphones</h3>
+        </div>
+
+<div
+  className="category-card"
+  onClick={() => {
+    setSelectedCategory('Entertainment');
+    document.getElementById('product-list')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }}
+>
+              <img src="https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?w=500" alt="Televisions" />
+          <h3>Entertainment</h3>
+        </div>
+
+      </div>
+    </div>
+
+    <h2>Our Products</h2>
       <p>Explore our latest electronics</p>
 
-      {/* Search */}
-      <input
-        type="text"
-        placeholder="Search products..."
-        value={searchTerm}
-        onChange={(event) => setSearchTerm(event.target.value)}
-        className="search-input"
-      />
+      
 
       {/* Category filter */}
       <select
@@ -112,7 +197,7 @@ function Products({ onAddToCart }: ProductsProps) {
         onChange={(event) => setSelectedCategory(event.target.value)}
       >
         <option value="All">All Categories</option>
-        <option value="Mobile Devices">Mobile Devices</option>
+<option value="Smartphones">Smartphones</option>
         <option value="Computers">Computers</option>
         <option value="Audio Devices">Audio Devices</option>
         <option value="Entertainment">Entertainment</option>
@@ -129,10 +214,19 @@ function Products({ onAddToCart }: ProductsProps) {
       </select>
 
       {/* Product cards */}
-      <div className="product-container">
-        {sortedProducts.map((product) => (
+<div className="product-container" id="product-list">
+      {sortedProducts.length === 0 ? (
+    <p className="no-results">
+      😕 Sorry, no products found. Try another search.
+    </p>
+  ) : (
+    sortedProducts.map((product) => (
           <div className="product-card" key={product.id}>
+
             <span className="product-badge">NEW</span>
+            {product.name === 'Smartphone' && (
+  <span className="sale-badge">SALE</span>
+)}
 
             <img
               src={product.image}
@@ -142,6 +236,7 @@ function Products({ onAddToCart }: ProductsProps) {
 
             <h3>{product.name}</h3>
 <p className="rating">⭐ {product.rating} / 5</p>
+<p>💬 {reviews[product.id]?.length || 0} Reviews</p>
 <p>{product.category}</p>      
 
             <h4>₦{product.price.toLocaleString()}</h4>
@@ -154,80 +249,115 @@ function Products({ onAddToCart }: ProductsProps) {
               Add to Cart
             </button>
           </div>
-        ))}
+        )))}
       </div>
 
+      
       {/* Product details popup */}
       {selectedProduct && (
         <div className="product-details">
           <div className="product-details-content">
+
             <button onClick={() => setSelectedProduct(null)}>
               Close
             </button>
 
-            <img
-              src={selectedProduct.image}
-              alt={selectedProduct.name}
-            />
+            <div className="product-details-layout">
 
-            <h2>{selectedProduct.name}</h2>
+              {/* LEFT COLUMN: PRODUCT IMAGE */}
+              <div className="product-details-left">
+                <div className="product-gallery">
+                  <div className="main-product-image">
+                    <img
+                      src={selectedProduct.image}
+                      alt={selectedProduct.name}
+                    />
+                  </div>
+                </div>
+              </div>
 
-            <p>{selectedProduct.description}</p>
-            <textarea
-  placeholder="Write your review..."
-  id="review-input"
-  value={reviewText}
-  onChange={(event) => setReviewText(event.target.value)}
->
-</textarea>
-<button
-  onClick={() => {
-    if (reviewText.trim() === '') return;
+              {/* RIGHT COLUMN: PRODUCT INFORMATION */}
+              <div className="product-details-right">
 
-    setReviews((prev) => ({
-      ...prev,
-      [selectedProduct.id]: [
-        ...(prev[selectedProduct.id] || []),
-        reviewText,
-      ],
-    }));
+                <h2>{selectedProduct.name}</h2>
 
-    setReviewText('');
-  }}
->
-  Submit Review
-</button>
+                <p className="details-rating">
+                  ⭐ {selectedProduct.rating} / 5
+                  <span>
+                    ({reviews[selectedProduct.id]?.length || 0} reviews)
+                  </span>
+                </p>
 
-<div className="customer-reviews">
-  <h3>Customer Reviews</h3>
+                <p>{selectedProduct.description}</p>
 
-  {reviews[selectedProduct.id]?.length ? (
-    reviews[selectedProduct.id].map((review, index) => (
-      <p key={index}>💬 {review}</p>
-    ))
-  ) : (
-    <p>No reviews yet. Be the first to review!</p>
-  )}
-</div>
+                <p className="product-availability">
+                  <span>●</span> In Stock — Ready to Ship
+                </p>
 
-            <p>Category: {selectedProduct.category}</p>
+                <p className="delivery-info">
+                  🚚 Delivery available across Nigeria
+                </p>
 
-            <h3>₦{selectedProduct.price.toLocaleString()}</h3>
+                <h3 className="details-price">
+                  ₦{selectedProduct.price.toLocaleString()}
+                </h3>
 
-            <button
-              onClick={() => {
-                onAddToCart(selectedProduct);
-                setSelectedProduct(null);
-              }}
-            >
-              Add to Cart
-            </button>
+                <button
+                  onClick={() => {
+                    onAddToCart(selectedProduct);
+                    setSelectedProduct(null);
+                  }}
+                >
+                  Add to Cart
+                </button>
+
+                <textarea
+                  placeholder="Write your review..."
+                  id="review-input"
+                  value={reviewText}
+                  onChange={(event) => setReviewText(event.target.value)}
+                />
+
+                <button
+                  onClick={() => {
+                    if (reviewText.trim() === '') return;
+
+                    setReviews((prev) => ({
+                      ...prev,
+                      [selectedProduct.id]: [
+                        ...(prev[selectedProduct.id] || []),
+                        reviewText,
+                      ],
+                    }));
+
+                    setReviewText('');
+                  }}
+                >
+                  Submit Review
+                </button>
+
+                <div className="customer-reviews">
+                  <h3>Customer Reviews</h3>
+
+                  {reviews[selectedProduct.id]?.length ? (
+                    reviews[selectedProduct.id].map((review, index) => (
+                      <p key={index}>💬 {review}</p>
+                    ))
+                  ) : (
+                    <p>No reviews yet. Be the first to review!</p>
+                  )}
+                </div>
+
+                <p>Category: {selectedProduct.category}</p>
+
+              </div>
+            </div>
           </div>
         </div>
-      )}
+           )}
+
     </section>
   );
 }
-
 
 export default Products;

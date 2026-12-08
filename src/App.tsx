@@ -16,6 +16,7 @@ function App() {
 
 const [showCart, setShowCart] = useState(false);
 const [cart, setCart] = useState<CartItem[]>([]);
+const [searchTerm, setSearchTerm] = useState('');
   const addToCart = (product: Product) => {
   setCart(prev => {
     const existingProduct = prev.find(
@@ -35,6 +36,15 @@ const [cart, setCart] = useState<CartItem[]>([]);
 };
   const removeFromCart = (index: number) => {
   setCart(prev => prev.filter((_, i) => i !== index));
+};
+const clearCart = () => {
+  const confirmed = window.confirm(
+    'Are you sure you want to clear your cart?'
+  );
+
+  if (confirmed) {
+    setCart([]);
+  }
 };
 const updateQuantity = (index: number, quantity: number) => {
   setCart(prev =>
@@ -89,26 +99,26 @@ const confirmReset = () => {
   return (
     
 <div className={`container py-5 ${darkMode ? 'dark-dashboard' : 'light-dashboard'}`}>
-<Navbar onCartClick={() => setShowCart(!showCart)} />
-
+<Navbar
+  onCartClick={() => setShowCart(!showCart)}
+  searchTerm={searchTerm}
+  onSearchChange={setSearchTerm}
+/>
 {showCart && (
   <Cart
     cart={cart}
     onRemove={removeFromCart}
     onUpdateQuantity={updateQuantity}
+    onClearCart={clearCart}
   />
 )}
 
 <Hero />
-<Products onAddToCart={addToCart} />
-
-{showCart && (
-  <Cart
-  cart={cart}
-  onRemove={removeFromCart}
-  onUpdateQuantity={updateQuantity}
+<Products
+  onAddToCart={addToCart}
+  searchTerm={searchTerm}
 />
-)}     <div className="text-end mb-3">
+ <div className="text-end mb-3">
   <button
     className="btn btn-dark"
     onClick={() => setDarkMode(!darkMode)}

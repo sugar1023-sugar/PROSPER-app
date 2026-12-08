@@ -6,10 +6,11 @@ type CartProps = {
   cart: CartItem[];
   onRemove: (index: number) => void;
   onUpdateQuantity: (index: number, quantity: number) => void;
+  onClearCart: () => void;
 };
 
-function Cart({ cart, onRemove, onUpdateQuantity }: CartProps) {
-  const total = cart.reduce(
+
+function Cart({ cart, onRemove, onUpdateQuantity, onClearCart }: CartProps) {  const total = cart.reduce(
     (sum, product) => sum + product.price * product.quantity,
     0
   );
@@ -22,8 +23,7 @@ function Cart({ cart, onRemove, onUpdateQuantity }: CartProps) {
         <p>Your cart is currently empty.</p>
       ) : (
         cart.map((product, index) => (
-          <div key={`${product.id}-${index}`}>
-            <h3>{product.name}</h3>
+<div className="cart-item" key={`${product.id}-${index}`}>            <h3>{product.name}</h3>
 
             <p>Price: ₦{product.price.toLocaleString()}</p>
 
@@ -57,7 +57,14 @@ function Cart({ cart, onRemove, onUpdateQuantity }: CartProps) {
         ))
       )}
 
-      <h3>Total: ₦{total.toLocaleString()}</h3>
+<h3 className="cart-total">
+  Total: ₦{total.toLocaleString()}
+</h3>      <button
+  onClick={onClearCart}
+  disabled={cart.length === 0}
+>
+  Clear Cart
+</button>
 
       <button disabled={cart.length === 0}>
         Proceed to Checkout
