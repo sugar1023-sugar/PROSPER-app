@@ -1227,3 +1227,230 @@ body {
   border-radius: 20px;
   letter-spacing: 1px;
 }
+/* Promotional Banner */
+.promo-banner {
+  background: linear-gradient(135deg, #111827, #2563eb);
+  color: white;
+  padding: 55px 40px;
+  border-radius: 20px;
+  margin: 40px 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.promo-content {
+  max-width: 600px;
+}
+
+.promo-tag {
+  display: inline-block;
+  background: #f59e0b;
+  color: #111827;
+  padding: 7px 15px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+  margin-bottom: 15px;
+}
+
+.promo-banner h2 {
+  font-size: 32px;
+  font-weight: bold;
+  margin-bottom: 12px;
+}
+
+.promo-banner p {
+  font-size: 16px;
+  color: #e5e7eb;
+  margin-bottom: 22px;
+}
+
+.promo-banner button {
+  background: white;
+  color: #1d4ed8;
+  border: none;
+  padding: 12px 25px;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: 0.3s;
+}
+
+.promo-banner button:hover {
+  background: #f59e0b;
+  color: #111827;
+}
+.promo-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 30px;
+}
+
+.promo-image {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.promo-image img {
+  width: 100%;
+  max-width: 280px;
+  height: 220px;
+  object-fit: contain;
+  border-radius: 15px;
+}
+@media (max-width: 768px) {
+  .promo-banner {
+    flex-direction: column;
+    text-align: center;
+    padding: 35px 20px;
+  }
+
+  .promo-content {
+    max-width: 100%;
+  }
+
+  .promo-banner h2 {
+    font-size: 25px;
+  }
+
+  .promo-image img {
+    max-width: 220px;
+    height: 180px;
+  }
+}
+/* Enhanced Product Card Hover */
+.product-card {
+  cursor: pointer;
+  transition: transform 0.35s ease,
+              box-shadow 0.35s ease,
+              border-color 0.35s ease;
+}
+
+.product-card:hover {
+  transform: translateY(-10px);
+  box-shadow: 0 16px 35px rgba(37, 99, 235, 0.15);
+  border-color: #2563eb;
+}
+
+.product-card .product-image {
+  transition: transform 0.4s ease;
+}
+
+.product-card:hover .product-image {
+  transform: scale(1.06);
+}
+/* Customer Benefits Section */
+.benefits-section {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 25px;
+  margin: 40px 0;
+}
+
+.benefit-card {
+  background: #ffffff;
+  padding: 28px 20px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  text-align: center;
+  transition: all 0.3s ease;
+}
+
+.benefit-card:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08);
+  border-color: #2563eb;
+}
+
+.benefit-card span {
+  font-size: 35px;
+  display: block;
+  margin-bottom: 12px;
+}
+
+.benefit-card h3 {
+  font-size: 18px;
+  font-weight: 700;
+  color: #111827;
+  margin-bottom: 8px;
+}
+
+.benefit-card p {
+  font-size: 14px;
+  color: #64748b;
+  margin-bottom: 0;
+}
+
+/* Mobile layout */
+@media (max-width: 768px) {
+  .benefits-section {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+}
+/* Newsletter Section */
+.newsletter-section {
+  background: linear-gradient(135deg, #111827, #1d4ed8);
+  color: white;
+  text-align: center;
+  padding: 55px 25px;
+  margin: 50px 0;
+  border-radius: 20px;
+}
+
+.newsletter-section h2 {
+  font-size: 30px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.newsletter-section p {
+  color: #dbeafe;
+  font-size: 15px;
+  margin-bottom: 25px;
+}
+
+.newsletter-form {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  max-width: 500px;
+  margin: 0 auto;
+}
+
+.newsletter-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 16px;
+  border: none;
+  border-radius: 8px;
+  outline: none;
+}
+
+.newsletter-form button {
+  background: #f59e0b;
+  color: #111827;
+  border: none;
+  padding: 13px 22px;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: 0.3s;
+}
+
+.newsletter-form button:hover {
+  background: white;
+}
+
+@media (max-width: 500px) {
+  .newsletter-form {
+    flex-direction: column;
+  }
+
+  .newsletter-section h2 {
+    font-size: 24px;
+  }
+}

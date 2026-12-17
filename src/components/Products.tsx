@@ -1,7 +1,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 export type Product = {
-  id: number;
+  id: number | string;
+  _id?: string;
   name: string;
   price: number;
   rating: number;
@@ -17,10 +18,12 @@ export type CartItem = Product & {
 type ProductsProps = {
   onAddToCart: (product: Product) => void;
   searchTerm: string;
+  newProduct?: Product | null;
+  token?: string | null;
+  isAdmin?: boolean;
 };
 
-function Products({ onAddToCart, searchTerm }: ProductsProps) {
-  const productsRef = useRef<HTMLElement>(null);
+function Products({ onAddToCart, searchTerm, newProduct, token, isAdmin }: ProductsProps) {  const productsRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (searchTerm.trim()) {
@@ -31,69 +34,112 @@ function Products({ onAddToCart, searchTerm }: ProductsProps) {
     }
   }, [searchTerm]);
 
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [products, setProducts] = useState<Product[]>([]);
+  
+  useEffect(() => {
+  fetch('http://localhost:3000/api/products')
+    .then((response) => response.json())
+    .then((data: Product[]) => setProducts(data))
+    .catch((error) => console.error('Error fetching products:', error));
+}, []);
+useEffect(() => {
+  if (newProduct) {
+    setProducts((prev) => {
+      if (prev.some((product) => product.id === newProduct.id)) {
+        return prev;
+      }
+
+      return [...prev, newProduct];
+    });
+  }
+}, [newProduct]);
+const [selectedCategory, setSelectedCategory] = useState('All');
   const [sortOrder, setSortOrder] = useState('default');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [reviews, setReviews] = useState<Record<number, string[]>>({});
+const [reviews, setReviews] = useState<Record<string, string[]>>({});
   const [reviewText, setReviewText] = useState('');
 
-  const products: Product[] = [
-    {
-      id: 1,
-      name: 'Smartphone',
-      price: 250000,
-      rating: 4.5,
-category: 'Smartphones',
-      image: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500',
-      description: 'A modern smartphone with excellent camera quality and performance.',
-    },
-    
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: '', price: '', rating: '', category: '', image: '', description: ''
+  });
+  const [adminMessage, setAdminMessage] = useState('');
+  const [adminLoading, setAdminLoading] = useState(false);
+
+  const startEditing = (product: Product) => {
+    setEditingProduct(product);
+    setEditForm({
+      name: product.name,
+      price: String(product.price),
+      rating: String(product.rating),
+      category: product.category,
+      image: product.image,
+      description: product.description || ''
+    });
+    setAdminMessage('');
+  };
+
+  const saveProduct = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingProduct || !token) return;
+
+    setAdminLoading(true);
+    try {
+      const response = await fetch(
+        `http://localhost:3000/api/products/${editingProduct._id}`,
         {
-      id: 5,
-      name: 'iPhone 14 Pro',
-      price: 850000,
-      rating: 4.8,
-category: 'Smartphones',
-      image: 'https://images.unsplash.com/photo-1678652197831-2d180705cd2c?w=500',
-      description: 'Apple iPhone 14 Pro with an advanced camera system and powerful performance.',
-    },
-    {
-      id: 6,
-      name: 'iPhone 14 Pro Max',
-      price: 950000,
-      rating: 4.9,
-category: 'Smartphones',
-      image: 'https://images.unsplash.com/photo-1678652197831-2d180705cd2c?w=500',
-      description: 'Apple iPhone 14 Pro Max with a large display, excellent cameras and powerful performance.',
-    },
-    {
-      id: 2,
-      name: 'Laptop',
-      price: 650000,
-      rating: 4.8,
-      category: 'Computers',
-      image: 'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=500',
-      description: 'A powerful laptop for work, study, and entertainment.',
-    },
-    {
-      id: 3,
-      name: 'Headphones',
-      price: 45000,
-      rating: 4.2,
-      category: 'Audio Devices',
-      image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500',
-      description: 'Enjoy clear sound and an immersive listening experience.',
-    },
-    {
-      id: 4,
-      name: 'Smart Television',
-      price: 450000,
-      rating: 4.6,
-      category: 'Entertainment',
-      image: 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?w=500',
-      description: 'A high-quality television for an amazing viewing experience.',
-    },
-  ];
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            ...editForm,
+            price: Number(editForm.price),
+            rating: Number(editForm.rating)
+          })
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Update failed.');
+
+      setProducts(prev => prev.map(item =>
+        item._id === editingProduct._id ? data : item
+      ));
+      if (selectedProduct?._id === editingProduct._id) setSelectedProduct(data);
+      setEditingProduct(null);
+      setAdminMessage('Product updated successfully!');
+    } catch (error) {
+      setAdminMessage(error instanceof Error ? error.message : 'Update failed.');
+    } finally {
+      setAdminLoading(false);
+    }
+  };
+
+  const deleteProduct = async (product: Product) => {
+    if (!token || !window.confirm(`Delete ${product.name}?`)) return;
+
+    try {
+      const response = await fetch(
+        `http://localhost:3000/api/products/${product._id}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Delete failed.');
+
+      setProducts(prev => prev.filter(item => item._id !== product._id));
+      if (selectedProduct?._id === product._id) setSelectedProduct(null);
+      setAdminMessage('Product deleted successfully!');
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Delete failed.');
+    }
+  };
+
+
+  
 
   // Search and category filtering
   const filteredProducts = products.filter((product) => {
@@ -248,11 +294,67 @@ category: 'Smartphones',
             <button onClick={() => onAddToCart(product)}>
               Add to Cart
             </button>
+
+            {isAdmin && token && (
+              <div className="admin-product-actions">
+                <button type="button" onClick={() => startEditing(product)}>Edit</button>
+                <button type="button" onClick={() => deleteProduct(product)}>Delete</button>
+              </div>
+            )}
           </div>
         )))}
       </div>
 
       
+      {adminMessage && <p>{adminMessage}</p>}
+
+      {editingProduct && (
+        <div className="product-details">
+          <div className="product-details-content">
+            <h2>Edit Product</h2>\n            {adminMessage && <p role="alert">{adminMessage}</p>}
+            <form id="edit-product-form" onSubmit={saveProduct}>
+              <input className="form-control mb-3" placeholder="Product name"
+                value={editForm.name} required
+                onChange={e => setEditForm({...editForm, name: e.target.value})} />
+              <input className="form-control mb-3" type="number" min="1"
+                placeholder="Price" value={editForm.price} required
+                onChange={e => setEditForm({...editForm, price: e.target.value})} />
+              <input className="form-control mb-3" type="number" min="0" max="5"
+                step="0.1" placeholder="Rating" value={editForm.rating} required
+                onChange={e => setEditForm({...editForm, rating: e.target.value})} />
+              <select className="form-select mb-3" value={editForm.category}
+                onChange={e => setEditForm({...editForm, category: e.target.value})}>
+                <option>Smartphones</option>
+                <option>Computers</option>
+                <option>Audio Devices</option>
+                <option>Entertainment</option>
+              </select>
+              <input className="form-control mb-3" placeholder="Image URL"
+                value={editForm.image} required
+                onChange={e => setEditForm({...editForm, image: e.target.value})} />
+              <textarea className="form-control mb-3" placeholder="Description"
+                value={editForm.description} required
+                onChange={e => setEditForm({...editForm, description: e.target.value})} />
+              <button
+                type="button"
+                disabled={adminLoading}
+                onClick={() => {
+                  const form = document.getElementById('edit-product-form') as HTMLFormElement | null;
+                  if (form) {
+                    if (form.reportValidity()) {
+                      form.requestSubmit();
+                    }
+                  }
+                }}
+              >
+                {adminLoading ? 'Saving...' : 'Save Changes'}
+              </button>
+              <button type="button" onClick={() => setEditingProduct(null)}>Cancel</button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Product details popup */}
       {selectedProduct && (
         <div className="product-details">
