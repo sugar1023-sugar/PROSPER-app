@@ -7,10 +7,11 @@ type CartProps = {
   onRemove: (index: number) => void;
   onUpdateQuantity: (index: number, quantity: number) => void;
   onClearCart: () => void;
+  onCheckout: () => void;
 };
 
 
-function Cart({ cart, onRemove, onUpdateQuantity, onClearCart }: CartProps) {  const total = cart.reduce(
+function Cart({ cart, onRemove, onUpdateQuantity, onClearCart, onCheckout }: CartProps) {  const total = cart.reduce(
     (sum, product) => sum + product.price * product.quantity,
     0
   );
@@ -66,7 +67,7 @@ function Cart({ cart, onRemove, onUpdateQuantity, onClearCart }: CartProps) {  c
   Clear Cart
 </button>
 
-      <button disabled={cart.length === 0}>
+      <button onClick={onCheckout} disabled={cart.length === 0}>
         Proceed to Checkout
       </button>
     </section>

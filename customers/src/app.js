@@ -11,6 +11,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 const Product = require('./models/Product');
+const Order = require('./models/Order');
 const User = require('./models/User');
 const Session = require('./models/Session');
 
@@ -144,7 +145,7 @@ function createApp() {
       res.set('Vary', 'Origin');
     }
 
-    res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
 
     if (req.method === 'OPTIONS') {
@@ -306,6 +307,147 @@ function createApp() {
       }
 
       res.json({ message: 'Product deleted successfully.' });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+
+  // Place an order (logged-in customers only)
+  app.post('/api/orders', authenticate, async (req, res, next) => {
+    try {
+      const { items, delivery } = req.body || {};
+
+      if (!Array.isArray(items) || items.length < 1 || items.length > 50) {
+        throw new ApiError(400, 'Your order must contain between 1 and 50 items.');
+      }
+
+      const deliveryFields = ['fullName', 'phone', 'address', 'city'];
+
+      for (const field of deliveryFields) {
+        if (
+          typeof delivery?.[field] !== 'string' ||
+          delivery[field].trim().length < 2 ||
+          delivery[field].trim().length > 200
+        ) {
+          throw new ApiError(400, `Please provide a valid delivery ${field}.`);
+        }
+      }
+
+      const orderItems = [];
+      let total = 0;
+
+      for (const item of items) {
+        const productId = item?.productId;
+        const quantity = Number(item?.quantity);
+
+        if (
+          (typeof productId !== 'string' && typeof productId !== 'number') ||
+          !String(productId).trim() ||
+          !Number.isSafeInteger(quantity) ||
+          quantity < 1 ||
+          quantity > 100
+        ) {
+          throw new ApiError(400, 'Invalid product or quantity in your order.');
+        }
+
+        let product;
+
+        if (mongoose.isValidObjectId(String(productId))) {
+          product = await Product.findById(String(productId));
+        } else if (
+          Number.isSafeInteger(Number(productId)) &&
+          Number(productId) > 0
+        ) {
+          product = await Product.findOne({ legacyId: Number(productId) });
+        }
+
+        if (!product) {
+          throw new ApiError(404, `Product ${productId} was not found.`);
+        }
+
+        orderItems.push({
+          product: product._id,
+          productName: product.name,
+          image: product.image,
+          quantity,
+          unitPrice: product.price
+        });
+
+        total += product.price * quantity;
+      }
+
+      const order = await Order.create({
+        customer: req.user.id,
+        items: orderItems,
+        total: Math.round(total * 100) / 100,
+        delivery: {
+          fullName: delivery.fullName.trim(),
+          phone: delivery.phone.trim(),
+          address: delivery.address.trim(),
+          city: delivery.city.trim()
+        }
+      });
+
+      res.status(201).json({
+        message: 'Order placed successfully.',
+        order: {
+          id: order._id.toString(),
+          items: order.items,
+          total: order.total,
+          delivery: order.delivery,
+          status: order.status,
+          createdAt: order.createdAt
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // View all customer orders (administrators only)
+  app.get('/api/admin/orders', authenticate, requireAdmin, async (req, res, next) => {
+    try {
+      const orders = await Order.find()
+        .populate('customer', 'name email')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({ orders });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Update an order status (administrators only)
+  app.patch('/api/admin/orders/:id/status', authenticate, requireAdmin, async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const { status } = req.body || {};
+      const allowedStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
+
+      if (!mongoose.isValidObjectId(id)) {
+        throw new ApiError(400, 'Invalid order ID.');
+      }
+
+      if (!allowedStatuses.includes(status)) {
+        throw new ApiError(400, 'Invalid order status.');
+      }
+
+      const order = await Order.findByIdAndUpdate(
+        id,
+        { status },
+        { new: true, runValidators: true }
+      ).populate('customer', 'name email');
+
+      if (!order) {
+        throw new ApiError(404, 'Order not found.');
+      }
+
+      res.json({
+        message: 'Order status updated successfully.',
+        order
+      });
     } catch (error) {
       next(error);
     }

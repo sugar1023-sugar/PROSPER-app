@@ -5,6 +5,8 @@ type NavbarUser = { name: string; role: string };
 
 type NavbarProps = {
   onCartClick: () => void;
+  onHomeClick: () => void;
+  onAdminOrdersClick: () => void;
   searchTerm: string;
   onSearchChange: (value: string) => void;
   user: NavbarUser | null;
@@ -12,13 +14,13 @@ type NavbarProps = {
   onLogoutClick: () => void;
 };
 
-function Navbar({ onCartClick, searchTerm, onSearchChange, user, onLoginClick, onLogoutClick }: NavbarProps) {
+function Navbar({ onCartClick, onHomeClick, onAdminOrdersClick, searchTerm, onSearchChange, user, onLoginClick, onLogoutClick }: NavbarProps) {
   return (
     <>
       <nav className="navbar">
         <img src={logo} alt="TechStore" className="logo-image" />
         <ul className="nav-links">
-          <li>Home</li><li>Products</li><li>About</li><li>Contact</li>
+          <li onClick={onHomeClick} style={{ cursor: "pointer" }}>Home</li>{user?.role === "admin" && <li onClick={onAdminOrdersClick} style={{ cursor: "pointer" }}>Admin Orders</li>}<li>Products</li><li>About</li><li>Contact</li>
         </ul>
         <div className="nav-actions">
           {user ? (

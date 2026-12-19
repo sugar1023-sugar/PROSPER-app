@@ -12,6 +12,7 @@ import CounterHistory from './components/CounterHistory';
 import ResetConfirmation from './components/ResetConfirmation';
 import Products, { type Product, type CartItem } from './components/Products';
 import AddProduct from './components/AddProduct';
+import AdminOrders from './components/AdminOrders';
 
 type AuthUser = {
   id: number;
@@ -23,8 +24,85 @@ type AuthUser = {
 
 function App() {
 
-const [showCart, setShowCart] = useState(false);
-const [cart, setCart] = useState<CartItem[]>([]);
+const [showCart, setShowCart] = useState(
+  () => window.location.pathname === '/cart'
+);
+const [showCheckout, setShowCheckout] = useState(
+  () => window.location.pathname === '/checkout'
+);
+const [showAdminOrders, setShowAdminOrders] = useState(
+  () => window.location.pathname === '/admin/orders'
+);
+const [checkoutLoading, setCheckoutLoading] = useState(false);
+const [checkoutError, setCheckoutError] = useState('');
+const [orderNumber, setOrderNumber] = useState('');
+const [checkoutSuccess, setCheckoutSuccess] = useState(false);
+const [deliveryDetails, setDeliveryDetails] = useState({
+  fullName: '',
+  phone: '',
+  address: '',
+  city: ''
+});
+
+const openCart = () => {
+  window.history.pushState({}, '', '/cart');
+  setShowCart(true);
+  setShowCheckout(false);
+  setShowAdminOrders(false);
+};
+
+const openHome = () => {
+  window.history.pushState({}, '', '/');
+  setShowCart(false);
+  setShowCheckout(false);
+  setShowAdminOrders(false);
+};
+
+const openCheckout = () => {
+  setCheckoutError('');
+  setCheckoutSuccess(false);
+  window.history.pushState({}, '', '/checkout');
+  setShowCart(false);
+  setShowCheckout(true);
+  setShowAdminOrders(false);
+};
+
+const returnToCart = () => {
+  window.history.pushState({}, '', '/cart');
+  setShowCart(true);
+  setShowCheckout(false);
+  setShowAdminOrders(false);
+};
+
+const openAdminOrders = () => {
+  if (authUser?.role !== 'admin' || !token) return;
+  window.history.pushState({}, '', '/admin/orders');
+  setShowCart(false);
+  setShowCheckout(false);
+  setShowAdminOrders(true);
+};
+
+useEffect(() => {
+  const handleBack = () => {
+    setShowCart(window.location.pathname === '/cart');
+    setShowCheckout(window.location.pathname === '/checkout');
+    setShowAdminOrders(window.location.pathname === '/admin/orders');
+  };
+  window.addEventListener('popstate', handleBack);
+  return () => window.removeEventListener('popstate', handleBack);
+}, []);
+const [cart, setCart] = useState<CartItem[]>(() => {
+  try {
+    const savedCart = localStorage.getItem('techstore_cart');
+    return savedCart ? JSON.parse(savedCart) as CartItem[] : [];
+  } catch {
+    return [];
+  }
+});
+
+useEffect(() => {
+  localStorage.setItem('techstore_cart', JSON.stringify(cart));
+}, [cart]);
 const [email, setEmail] = useState('');
 const [subscribed, setSubscribed] = useState(false);
 const [searchTerm, setSearchTerm] = useState('');
@@ -225,11 +303,65 @@ const confirmReset = () => {
   setHistory([]);
 };
 
+
+  const handleCheckout = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!token) {
+      setCheckoutError('Please log in before placing your order.');
+      setShowLogin(true);
+      return;
+    }
+
+    if (cart.length === 0) {
+      setCheckoutError('Your cart is empty.');
+      return;
+    }
+
+    setCheckoutLoading(true);
+    setCheckoutError('');
+
+    try {
+      const response = await fetch('http://localhost:3000/api/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          items: cart.map(item => ({
+            productId: item._id || item.id,
+            quantity: item.quantity
+          })),
+          delivery: deliveryDetails
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not place your order.');
+      }
+
+      setOrderNumber(data.order.id);
+      setCheckoutSuccess(true);
+      setCart([]);
+    } catch (error) {
+      setCheckoutError(
+        error instanceof Error ? error.message : 'Something went wrong.'
+      );
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
+
   return (
     
 <div className={`container py-5 ${darkMode ? 'dark-dashboard' : 'light-dashboard'}`}>
 <Navbar
-  onCartClick={() => setShowCart(!showCart)}
+  onCartClick={openCart}
+  onHomeClick={openHome}
+  onAdminOrdersClick={openAdminOrders}
   searchTerm={searchTerm}
   onSearchChange={setSearchTerm}
   user={authUser}
@@ -302,14 +434,132 @@ const confirmReset = () => {
     </div>
   </div>
 )}
-{showCart && (
-  <Cart
-    cart={cart}
-    onRemove={removeFromCart}
-    onUpdateQuantity={updateQuantity}
-    onClearCart={clearCart}
-  />
-)}
+{showAdminOrders ? (
+  authUser?.role === 'admin' && token ? (
+    <AdminOrders token={token} onBack={openHome} />
+  ) : (
+    <section className="cart">
+      <h2>Access Denied</h2>
+      <p>Only administrators can view customer orders.</p>
+      <button className="btn btn-dark" onClick={openHome}>Return to Store</button>
+    </section>
+  )
+) : showCheckout ? (
+  <section className="cart">
+    {checkoutSuccess ? (
+      <div className="text-center py-5">
+        <h2>Order Placed Successfully!</h2>
+        <p>Thank you for shopping with TechStore.</p>
+        <p>Your order reference is:</p>
+        <strong>{orderNumber}</strong>
+        <p className="mt-3">Your order has been saved successfully.</p>
+        <button className="btn btn-dark mt-3" onClick={openHome}>
+          Continue Shopping
+        </button>
+      </div>
+    ) : (
+      <>
+        <h2>Checkout</h2>
+        <p>Please enter your delivery details.</p>
+
+        <form onSubmit={handleCheckout}>
+          <input
+            className="form-control mb-3"
+            type="text"
+            placeholder="Full name"
+            value={deliveryDetails.fullName}
+            onChange={event => setDeliveryDetails({
+              ...deliveryDetails, fullName: event.target.value
+            })}
+            required
+          />
+
+          <input
+            className="form-control mb-3"
+            type="tel"
+            placeholder="Phone number"
+            value={deliveryDetails.phone}
+            onChange={event => setDeliveryDetails({
+              ...deliveryDetails, phone: event.target.value
+            })}
+            required
+          />
+
+          <textarea
+            className="form-control mb-3"
+            placeholder="Delivery address"
+            value={deliveryDetails.address}
+            onChange={event => setDeliveryDetails({
+              ...deliveryDetails, address: event.target.value
+            })}
+            required
+          />
+
+          <input
+            className="form-control mb-3"
+            type="text"
+            placeholder="City"
+            value={deliveryDetails.city}
+            onChange={event => setDeliveryDetails({
+              ...deliveryDetails, city: event.target.value
+            })}
+            required
+          />
+
+          <h3>Order Summary</h3>
+          {cart.map(item => (
+            <p key={String(item.id)}>
+              {item.name} × {item.quantity} — ₦
+              {(item.price * item.quantity).toLocaleString()}
+            </p>
+          ))}
+          <h4>
+            Total: ₦{cart.reduce(
+              (sum, item) => sum + item.price * item.quantity, 0
+            ).toLocaleString()}
+          </h4>
+
+          {checkoutError && (
+            <p className="text-danger">{checkoutError}</p>
+          )}
+
+          <button
+            className="btn btn-dark w-100 mt-3"
+            type="submit"
+            disabled={checkoutLoading || cart.length === 0}
+          >
+            {checkoutLoading ? 'Placing Order...' : 'Place Order'}
+          </button>
+        </form>
+
+        <button className="btn btn-outline-dark mt-3" onClick={returnToCart}>
+          Back to Cart
+        </button>
+      </>
+    )}
+  </section>
+) : showCart ? (
+  <>
+    <Cart
+      cart={cart}
+      onRemove={removeFromCart}
+      onUpdateQuantity={updateQuantity}
+      onClearCart={clearCart}
+      onCheckout={() => {
+        if (!token) {
+          setAuthMessage('Please log in before checkout.');
+          setShowLogin(true);
+        } else {
+          openCheckout();
+        }
+      }}
+    />
+    <button className="btn btn-dark mt-3" onClick={openHome}>
+      ← Continue Shopping
+    </button>
+  </>
+) : (
+  <>
 
 <Hero />
 <div className="promo-banner">
@@ -498,6 +748,8 @@ const confirmReset = () => {
     <p>© 2026 TechStore. All rights reserved.</p>
   </div>
 </footer>
+  </>
+)}
 
     </div>
   );
