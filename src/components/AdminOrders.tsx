@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { API_BASE_URL } from '../api';
 
 type Order = {
   _id: string;
@@ -10,6 +11,8 @@ type Order = {
     productName: string;
     quantity: number;
     unitPrice: number;
+    size?: string;
+    color?: string;
   }[];
   total: number;
   delivery: {
@@ -46,7 +49,7 @@ function AdminOrders({ token, onBack }: AdminOrdersProps) {
       setLoading(true);
       setError('');
 
-      const response = await fetch('http://localhost:3000/api/admin/orders', {
+      const response = await fetch(`${API_BASE_URL}/api/admin/orders`, {
         headers: {
           Authorization: `Bearer ${token}`
         }
@@ -76,7 +79,7 @@ function AdminOrders({ token, onBack }: AdminOrdersProps) {
       setError('');
 
       const response = await fetch(
-        `http://localhost:3000/api/admin/orders/${orderId}/status`,
+        `${API_BASE_URL}/api/admin/orders/${orderId}/status`,
         {
           method: 'PATCH',
           headers: {
@@ -177,7 +180,10 @@ function AdminOrders({ token, onBack }: AdminOrdersProps) {
                 <h6>Items Ordered</h6>
                 {order.items.map((item, index) => (
                   <p key={index} className="mb-1">
-                    {item.productName} — Quantity: {item.quantity} —
+                    {item.productName}
+                    {item.size ? ` · Size: ${item.size}` : ''}
+                    {item.color ? ` · Colour: ${item.color}` : ''}
+                    {' '}— Quantity: {item.quantity} —
                     ₦{item.unitPrice.toLocaleString()} each
                   </p>
                 ))}

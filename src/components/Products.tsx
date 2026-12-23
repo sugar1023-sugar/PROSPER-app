@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { API_BASE_URL } from '../api';
 export type Product = {
   id: number | string;
   _id?: string;
@@ -9,14 +10,22 @@ export type Product = {
   category: string;
   image: string;
   description: string;
+  subcategory?: string;
+  sizes?: string[];
+  colors?: string[];
 };
 
 export type CartItem = Product & {
   quantity: number;
+  selectedSize?: string;
+  selectedColor?: string;
 };
 
 type ProductsProps = {
-  onAddToCart: (product: Product) => void;
+  onAddToCart: (product: Product & {
+    selectedSize?: string;
+    selectedColor?: string;
+  }) => void;
   searchTerm: string;
   newProduct?: Product | null;
   token?: string | null;
@@ -37,7 +46,7 @@ function Products({ onAddToCart, searchTerm, newProduct, token, isAdmin }: Produ
   const [products, setProducts] = useState<Product[]>([]);
   
   useEffect(() => {
-  fetch('http://localhost:3000/api/products')
+  fetch(`${API_BASE_URL}/api/products`)
     .then((response) => response.json())
     .then((data: Product[]) => setProducts(data))
     .catch((error) => console.error('Error fetching products:', error));
@@ -56,12 +65,15 @@ useEffect(() => {
 const [selectedCategory, setSelectedCategory] = useState('All');
   const [sortOrder, setSortOrder] = useState('default');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedSize, setSelectedSize] = useState('');
+  const [selectedColor, setSelectedColor] = useState('');
 const [reviews, setReviews] = useState<Record<string, string[]>>({});
   const [reviewText, setReviewText] = useState('');
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editForm, setEditForm] = useState({
-    name: '', price: '', rating: '', category: '', image: '', description: ''
+    name: '', price: '', rating: '', category: '', image: '', description: '',
+    subcategory: '', sizes: '', colors: ''
   });
   const [adminMessage, setAdminMessage] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
@@ -74,7 +86,10 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
       rating: String(product.rating),
       category: product.category,
       image: product.image,
-      description: product.description || ''
+      description: product.description || '',
+      subcategory: product.subcategory || '',
+      sizes: (product.sizes || []).join(', '),
+      colors: (product.colors || []).join(', ')
     });
     setAdminMessage('');
   };
@@ -86,7 +101,7 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
     setAdminLoading(true);
     try {
       const response = await fetch(
-        `http://localhost:3000/api/products/${editingProduct._id}`,
+        `${API_BASE_URL}/api/products/${editingProduct._id}`,
         {
           method: 'PUT',
           headers: {
@@ -96,7 +111,9 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
           body: JSON.stringify({
             ...editForm,
             price: Number(editForm.price),
-            rating: Number(editForm.rating)
+            rating: Number(editForm.rating),
+            sizes: editForm.sizes.split(',').map(value => value.trim()).filter(Boolean),
+            colors: editForm.colors.split(',').map(value => value.trim()).filter(Boolean)
           })
         }
       );
@@ -121,7 +138,7 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
 
     try {
       const response = await fetch(
-        `http://localhost:3000/api/products/${product._id}`,
+        `${API_BASE_URL}/api/products/${product._id}`,
         {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` }
@@ -229,6 +246,20 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
           <h3>Entertainment</h3>
         </div>
 
+<div
+  className="category-card"
+  onClick={() => {
+    setSelectedCategory('Clothing');
+    document.getElementById('product-list')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }}
+>
+  <img src="https://images.unsplash.com/photo-1445205170230-053b83016050?w=500" alt="Clothing" />
+  <h3>Clothing</h3>
+</div>
+
       </div>
     </div>
 
@@ -247,6 +278,7 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
         <option value="Computers">Computers</option>
         <option value="Audio Devices">Audio Devices</option>
         <option value="Entertainment">Entertainment</option>
+        <option value="Clothing">Clothing</option>
       </select>
 
       {/* Price sorting */}
@@ -283,15 +315,39 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
             <h3>{product.name}</h3>
 <p className="rating">⭐ {product.rating} / 5</p>
 <p>💬 {reviews[product.id]?.length || 0} Reviews</p>
-<p>{product.category}</p>      
+<p>{product.category}</p>
+
+{product.category === 'Clothing' && (
+  <div className="clothing-product-info">
+    {product.subcategory && <p>{product.subcategory}</p>}
+    {product.sizes && product.sizes.length > 0 && (
+      <p>Sizes: {product.sizes.join(', ')}</p>
+    )}
+    {product.colors && product.colors.length > 0 && (
+      <p>Colours: {product.colors.join(', ')}</p>
+    )}
+  </div>
+)}
 
             <h4>₦{product.price.toLocaleString()}</h4>
 
-            <button onClick={() => setSelectedProduct(product)}>
+            <button onClick={() => {
+              setSelectedSize('');
+              setSelectedColor('');
+              setSelectedProduct(product);
+            }}>
               View Details
             </button>
 
-            <button onClick={() => onAddToCart(product)}>
+            <button onClick={() => {
+              if (product.category === 'Clothing') {
+                setSelectedSize('');
+                setSelectedColor('');
+                setSelectedProduct(product);
+              } else {
+                onAddToCart(product);
+              }
+            }}>
               Add to Cart
             </button>
 
@@ -328,7 +384,28 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
                 <option>Computers</option>
                 <option>Audio Devices</option>
                 <option>Entertainment</option>
+                <option>Clothing</option>
               </select>
+
+              {editForm.category === 'Clothing' && (
+                <>
+                  <input className="form-control mb-3"
+                    placeholder="Subcategory (e.g. Men's Wear, Shoes)"
+                    value={editForm.subcategory}
+                    onChange={e => setEditForm({...editForm, subcategory: e.target.value})}
+                  />
+                  <input className="form-control mb-3"
+                    placeholder="Available sizes (e.g. S, M, L, XL)"
+                    value={editForm.sizes}
+                    onChange={e => setEditForm({...editForm, sizes: e.target.value})}
+                  />
+                  <input className="form-control mb-3"
+                    placeholder="Available colours (e.g. Black, White, Blue)"
+                    value={editForm.colors}
+                    onChange={e => setEditForm({...editForm, colors: e.target.value})}
+                  />
+                </>
+              )}
               <input className="form-control mb-3" placeholder="Image URL"
                 value={editForm.image} required
                 onChange={e => setEditForm({...editForm, image: e.target.value})} />
@@ -392,6 +469,20 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
 
                 <p>{selectedProduct.description}</p>
 
+                {selectedProduct.category === 'Clothing' && (
+                  <div className="clothing-product-info">
+                    {selectedProduct.subcategory && (
+                      <p>Category: {selectedProduct.subcategory}</p>
+                    )}
+                    {selectedProduct.sizes && selectedProduct.sizes.length > 0 && (
+                      <p>Available Sizes: {selectedProduct.sizes.join(', ')}</p>
+                    )}
+                    {selectedProduct.colors && selectedProduct.colors.length > 0 && (
+                      <p>Available Colours: {selectedProduct.colors.join(', ')}</p>
+                    )}
+                  </div>
+                )}
+
                 <p className="product-availability">
                   <span>●</span> In Stock — Ready to Ship
                 </p>
@@ -400,13 +491,73 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
                   🚚 Delivery available across Nigeria
                 </p>
 
+                {selectedProduct.category === 'Clothing' && (
+                  <div className="clothing-selection">
+                    {selectedProduct.sizes && selectedProduct.sizes.length > 0 && (
+                      <label>
+                        Select Size
+                        <select
+                          className="form-control mb-3"
+                          value={selectedSize}
+                          onChange={event => setSelectedSize(event.target.value)}
+                        >
+                          <option value="">Choose a size</option>
+                          {selectedProduct.sizes.map(size => (
+                            <option key={size} value={size}>{size}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    {selectedProduct.colors && selectedProduct.colors.length > 0 && (
+                      <label>
+                        Select Colour
+                        <select
+                          className="form-control mb-3"
+                          value={selectedColor}
+                          onChange={event => setSelectedColor(event.target.value)}
+                        >
+                          <option value="">Choose a colour</option>
+                          {selectedProduct.colors.map(color => (
+                            <option key={color} value={color}>{color}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                )}
+
                 <h3 className="details-price">
                   ₦{selectedProduct.price.toLocaleString()}
                 </h3>
 
                 <button
                   onClick={() => {
-                    onAddToCart(selectedProduct);
+                    if (
+                      selectedProduct.category === 'Clothing' &&
+                      selectedProduct.sizes?.length &&
+                      !selectedSize
+                    ) {
+                      alert('Please select a size.');
+                      return;
+                    }
+
+                    if (
+                      selectedProduct.category === 'Clothing' &&
+                      selectedProduct.colors?.length &&
+                      !selectedColor
+                    ) {
+                      alert('Please select a colour.');
+                      return;
+                    }
+
+                    onAddToCart({
+                      ...selectedProduct,
+                      selectedSize,
+                      selectedColor
+                    });
+                    setSelectedSize('');
+                    setSelectedColor('');
                     setSelectedProduct(null);
                   }}
                 >

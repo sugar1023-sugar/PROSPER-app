@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
+import { API_BASE_URL } from './api';
 import Cart from './components/Cart';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
@@ -13,6 +14,11 @@ import ResetConfirmation from './components/ResetConfirmation';
 import Products, { type Product, type CartItem } from './components/Products';
 import AddProduct from './components/AddProduct';
 import AdminOrders from './components/AdminOrders';
+import MyOrders from './components/MyOrders';
+import Arcade from './components/Arcade';
+import SnakeGame from './components/SnakeGame';
+import BrainBlocks from './components/BrainBlocks';
+import ChessGame from './components/ChessGame';
 
 type AuthUser = {
   id: number;
@@ -33,6 +39,21 @@ const [showCheckout, setShowCheckout] = useState(
 const [showAdminOrders, setShowAdminOrders] = useState(
   () => window.location.pathname === '/admin/orders'
 );
+const [showMyOrders, setShowMyOrders] = useState(
+  () => window.location.pathname === '/my-orders'
+);
+const [showArcade, setShowArcade] = useState(
+  () => window.location.pathname === '/arcade'
+);
+const [showSnake, setShowSnake] = useState(
+  () => window.location.pathname === '/arcade/snake'
+);
+const [showBrainBlocks, setShowBrainBlocks] = useState(
+  () => window.location.pathname === '/arcade/brain-blocks'
+);
+const [showChess, setShowChess] = useState(
+  () => window.location.pathname === '/arcade/chess'
+);
 const [checkoutLoading, setCheckoutLoading] = useState(false);
 const [checkoutError, setCheckoutError] = useState('');
 const [orderNumber, setOrderNumber] = useState('');
@@ -46,40 +67,90 @@ const [deliveryDetails, setDeliveryDetails] = useState({
 
 const openCart = () => {
   window.history.pushState({}, '', '/cart');
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
   setShowCart(true);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowMyOrders(false);
 };
 
 const openHome = () => {
   window.history.pushState({}, '', '/');
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
   setShowCart(false);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowMyOrders(false);
+};
+
+const openArcade = () => {
+  window.history.pushState({}, '', '/arcade');
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(true);
+  setShowCart(false);
+  setShowCheckout(false);
+  setShowAdminOrders(false);
+  setShowMyOrders(false);
 };
 
 const openCheckout = () => {
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
   setCheckoutError('');
   setCheckoutSuccess(false);
   window.history.pushState({}, '', '/checkout');
   setShowCart(false);
   setShowCheckout(true);
   setShowAdminOrders(false);
+  setShowMyOrders(false);
 };
 
 const returnToCart = () => {
   window.history.pushState({}, '', '/cart');
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
   setShowCart(true);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowMyOrders(false);
 };
 
 const openAdminOrders = () => {
   if (authUser?.role !== 'admin' || !token) return;
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
   window.history.pushState({}, '', '/admin/orders');
   setShowCart(false);
   setShowCheckout(false);
   setShowAdminOrders(true);
+  setShowMyOrders(false);
+};
+
+const openMyOrders = () => {
+  if (authUser?.role !== 'customer' || !token) return;
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
+  window.history.pushState({}, '', '/my-orders');
+  setShowCart(false);
+  setShowCheckout(false);
+  setShowAdminOrders(false);
+  setShowMyOrders(true);
 };
 
 useEffect(() => {
@@ -87,6 +158,11 @@ useEffect(() => {
     setShowCart(window.location.pathname === '/cart');
     setShowCheckout(window.location.pathname === '/checkout');
     setShowAdminOrders(window.location.pathname === '/admin/orders');
+    setShowMyOrders(window.location.pathname === '/my-orders');
+    setShowArcade(window.location.pathname === '/arcade');
+    setShowSnake(window.location.pathname === '/arcade/snake');
+    setShowBrainBlocks(window.location.pathname === '/arcade/brain-blocks');
+    setShowChess(window.location.pathname === '/arcade/chess');
   };
   window.addEventListener('popstate', handleBack);
   return () => window.removeEventListener('popstate', handleBack);
@@ -123,7 +199,7 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
       return;
     }
 
-    fetch('http://localhost:3000/api/auth/me', {
+    fetch(`${API_BASE_URL}/api/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async (response) => {
@@ -146,7 +222,7 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
     setAuthLoading(true);
 
     try {
-      const response = await fetch('http://localhost:3000/api/auth/login', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail, password: loginPassword }),
@@ -177,7 +253,7 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
     setAuthLoading(true);
 
     try {
-      const response = await fetch('http://localhost:3000/api/auth/register', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -210,7 +286,7 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
   const handleLogout = async () => {
     if (token) {
       try {
-        await fetch('http://localhost:3000/api/auth/logout', {
+        await fetch(`${API_BASE_URL}/api/auth/logout`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -224,23 +300,35 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
     setAuthUser(null);
     setNewProduct(null);
   };
-  const addToCart = (product: Product) => {
-  setCart(prev => {
-    const existingProduct = prev.find(
-      item => item.id === product.id
-    );
-
-    if (existingProduct) {
-      return prev.map(item =>
-        item.id === product.id
-          ? { ...item, quantity: item.quantity + 1 }
-          : item
+  const addToCart = (product: Product & {
+    selectedSize?: string;
+    selectedColor?: string;
+  }) => {
+    setCart(prev => {
+      const existingProduct = prev.find(item =>
+        item.id === product.id &&
+        item.selectedSize === (product.selectedSize || '') &&
+        item.selectedColor === (product.selectedColor || '')
       );
-    }
 
-    return [...prev, { ...product, quantity: 1 }];
-  });
-};
+      if (existingProduct) {
+        return prev.map(item =>
+          item.id === product.id &&
+          item.selectedSize === (product.selectedSize || '') &&
+          item.selectedColor === (product.selectedColor || '')
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        );
+      }
+
+      return [...prev, {
+        ...product,
+        selectedSize: product.selectedSize || '',
+        selectedColor: product.selectedColor || '',
+        quantity: 1
+      }];
+    });
+  };
   const removeFromCart = (index: number) => {
   setCart(prev => prev.filter((_, i) => i !== index));
 };
@@ -322,7 +410,7 @@ const confirmReset = () => {
     setCheckoutError('');
 
     try {
-      const response = await fetch('http://localhost:3000/api/orders', {
+      const response = await fetch(`${API_BASE_URL}/api/orders`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -331,7 +419,9 @@ const confirmReset = () => {
         body: JSON.stringify({
           items: cart.map(item => ({
             productId: item._id || item.id,
-            quantity: item.quantity
+            quantity: item.quantity,
+            size: item.selectedSize || '',
+            color: item.selectedColor || ''
           })),
           delivery: deliveryDetails
         })
@@ -362,6 +452,8 @@ const confirmReset = () => {
   onCartClick={openCart}
   onHomeClick={openHome}
   onAdminOrdersClick={openAdminOrders}
+  onMyOrdersClick={openMyOrders}
+  onArcadeClick={openArcade}
   searchTerm={searchTerm}
   onSearchChange={setSearchTerm}
   user={authUser}
@@ -434,13 +526,120 @@ const confirmReset = () => {
     </div>
   </div>
 )}
-{showAdminOrders ? (
+{showChess ? (
+  authUser?.role === 'customer' && token ? (
+    <ChessGame
+      playerName={authUser.name}
+      token={token}
+      onBack={openArcade}
+    />
+  ) : (
+    <section className="cart">
+      <h2>Login Required</h2>
+      <p>Please log in with a customer account to play.</p>
+      <button className="btn btn-dark" onClick={() => {
+        setAuthMessage('Please log in with a customer account to play.');
+        setShowLogin(true);
+      }}>Login to Play</button>
+    </section>
+  )
+) : showBrainBlocks ? (
+  authUser?.role === 'customer' && token ? (
+    <BrainBlocks
+      playerName={authUser.name}
+      token={token}
+      onBack={openArcade}
+    />
+  ) : (
+    <section className="cart">
+      <h2>Login Required</h2>
+      <p>Please log in with a customer account to play.</p>
+      <button className="btn btn-dark" onClick={() => {
+        setAuthMessage('Please log in with a customer account to play.');
+        setShowLogin(true);
+      }}>Login to Play</button>
+    </section>
+  )
+) : showSnake ? (
+  authUser?.role === 'customer' && token ? (
+    <SnakeGame
+      playerName={authUser.name}
+      token={token}
+      onBack={openArcade}
+    />
+  ) : (
+    <section className="cart">
+      <h2>Login Required</h2>
+      <p>Please log in with a customer account to play.</p>
+      <button className="btn btn-dark" onClick={() => {
+        setAuthMessage('Please log in with a customer account to play.');
+        setShowLogin(true);
+      }}>Login to Play</button>
+    </section>
+  )
+) : showArcade ? (
+  <Arcade
+    userName={authUser?.name || ''}
+    token={token || ''}
+    isLoggedIn={authUser?.role === 'customer' && !!token}
+    onBack={openHome}
+    onPlaySnake={() => {
+      if (authUser?.role !== 'customer' || !token) {
+        setAuthMessage('Please log in with a customer account to play.');
+        setShowLogin(true);
+        return;
+      }
+      window.history.pushState({}, '', '/arcade/snake');
+      setShowArcade(false);
+      setShowSnake(true);
+      setShowBrainBlocks(false);
+  setShowChess(false);
+    }}
+    onPlayBrainBlocks={() => {
+      if (authUser?.role !== 'customer' || !token) {
+        setAuthMessage('Please log in with a customer account to play.');
+        setShowLogin(true);
+        return;
+      }
+      window.history.pushState({}, '', '/arcade/brain-blocks');
+      setShowArcade(false);
+      setShowSnake(false);
+      setShowBrainBlocks(true);
+    }}
+    onPlayChess={() => {
+      if (authUser?.role !== 'customer' || !token) {
+        setAuthMessage('Please log in with a customer account to play.');
+        setShowLogin(true);
+        return;
+      }
+      window.history.pushState({}, '', '/arcade/chess');
+      setShowArcade(false);
+      setShowSnake(false);
+      setShowBrainBlocks(false);
+      setShowChess(true);
+    }}
+    onLoginRequired={() => {
+      setAuthMessage('Please log in with a customer account to play.');
+      setShowLogin(true);
+    }}
+  />
+) : showAdminOrders ? (
   authUser?.role === 'admin' && token ? (
     <AdminOrders token={token} onBack={openHome} />
   ) : (
     <section className="cart">
       <h2>Access Denied</h2>
       <p>Only administrators can view customer orders.</p>
+      <button className="btn btn-dark" onClick={openHome}>Return to Store</button>
+    </section>
+  )
+) : showMyOrders ? (
+  authUser?.role === 'customer' && token ? (
+    <MyOrders token={token} onBack={openHome} />
+  ) : (
+    <section className="cart">
+      <h2>Access Denied</h2>
+      <p>Please log in with a customer account to view your orders.</p>
       <button className="btn btn-dark" onClick={openHome}>Return to Store</button>
     </section>
   )
@@ -508,8 +707,11 @@ const confirmReset = () => {
 
           <h3>Order Summary</h3>
           {cart.map(item => (
-            <p key={String(item.id)}>
-              {item.name} × {item.quantity} — ₦
+            <p key={`${String(item.id)}-${item.selectedSize || ''}-${item.selectedColor || ''}`}>
+              {item.name}
+              {item.selectedSize ? ` · Size: ${item.selectedSize}` : ''}
+              {item.selectedColor ? ` · Colour: ${item.selectedColor}` : ''}
+              {' '}× {item.quantity} — ₦
               {(item.price * item.quantity).toLocaleString()}
             </p>
           ))}

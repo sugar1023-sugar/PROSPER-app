@@ -7,6 +7,8 @@ type NavbarProps = {
   onCartClick: () => void;
   onHomeClick: () => void;
   onAdminOrdersClick: () => void;
+  onMyOrdersClick: () => void;
+  onArcadeClick: () => void;
   searchTerm: string;
   onSearchChange: (value: string) => void;
   user: NavbarUser | null;
@@ -14,13 +16,13 @@ type NavbarProps = {
   onLogoutClick: () => void;
 };
 
-function Navbar({ onCartClick, onHomeClick, onAdminOrdersClick, searchTerm, onSearchChange, user, onLoginClick, onLogoutClick }: NavbarProps) {
+function Navbar({ onCartClick, onHomeClick, onAdminOrdersClick, onMyOrdersClick, onArcadeClick, searchTerm, onSearchChange, user, onLoginClick, onLogoutClick }: NavbarProps) {
   return (
     <>
       <nav className="navbar">
         <img src={logo} alt="TechStore" className="logo-image" />
         <ul className="nav-links">
-          <li onClick={onHomeClick} style={{ cursor: "pointer" }}>Home</li>{user?.role === "admin" && <li onClick={onAdminOrdersClick} style={{ cursor: "pointer" }}>Admin Orders</li>}<li>Products</li><li>About</li><li>Contact</li>
+          <li onClick={onHomeClick} style={{ cursor: "pointer" }}>Home</li><li onClick={onArcadeClick} style={{ cursor: "pointer" }}>Arcade</li>{user?.role === "admin" && <li onClick={onAdminOrdersClick} style={{ cursor: "pointer" }}>Admin Orders</li>}{user?.role === "customer" && <li onClick={onMyOrdersClick} style={{ cursor: "pointer" }}>My Orders</li>}<li>Products</li><li>About</li><li>Contact</li>
         </ul>
         <div className="nav-actions">
           {user ? (

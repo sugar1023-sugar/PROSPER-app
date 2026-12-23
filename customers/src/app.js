@@ -13,6 +13,7 @@ const connectDB = require('./config/db');
 const Product = require('./models/Product');
 const Order = require('./models/Order');
 const User = require('./models/User');
+const ArcadeScore = require('./models/ArcadeScore');
 const Session = require('./models/Session');
 
 const scrypt = promisify(scryptCallback);
@@ -188,6 +189,9 @@ function createApp() {
         category,
         image,
         description,
+        subcategory,
+        sizes,
+        colors,
       } = req.body || {};
 
       if (
@@ -222,6 +226,9 @@ function createApp() {
         category: category.trim(),
         image: image.trim(),
         description: description.trim(),
+        subcategory: typeof subcategory === 'string' ? subcategory.trim() : '',
+        sizes: Array.isArray(sizes) ? sizes.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean) : [],
+        colors: Array.isArray(colors) ? colors.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean) : [],
       });
 
       res.status(201).json({
@@ -244,6 +251,9 @@ function createApp() {
         category,
         image,
         description,
+        subcategory,
+        sizes,
+        colors,
       } = req.body || {};
 
       if (
@@ -276,6 +286,9 @@ function createApp() {
           category: category.trim(),
           image: image.trim(),
           description: description.trim(),
+          subcategory: typeof subcategory === 'string' ? subcategory.trim() : '',
+          sizes: Array.isArray(sizes) ? sizes.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean) : [],
+          colors: Array.isArray(colors) ? colors.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean) : [],
         },
         { new: true, runValidators: true }
       );
@@ -366,10 +379,25 @@ function createApp() {
           throw new ApiError(404, `Product ${productId} was not found.`);
         }
 
+        const size = typeof item?.size === 'string' ? item.size.trim() : '';
+        const color = typeof item?.color === 'string' ? item.color.trim() : '';
+
+        if (product.category === 'Clothing') {
+          if (product.sizes?.length && !product.sizes.includes(size)) {
+            throw new ApiError(400, 'Please select a valid size for ' + product.name + '.');
+          }
+
+          if (product.colors?.length && !product.colors.includes(color)) {
+            throw new ApiError(400, 'Please select a valid colour for ' + product.name + '.');
+          }
+        }
+
         orderItems.push({
           product: product._id,
           productName: product.name,
           image: product.image,
+          size,
+          color,
           quantity,
           unitPrice: product.price
         });
@@ -400,6 +428,19 @@ function createApp() {
           createdAt: order.createdAt
         }
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // View the logged-in customer's own order history
+  app.get('/api/orders', authenticate, async (req, res, next) => {
+    try {
+      const orders = await Order.find({ customer: req.user.id })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({ orders });
     } catch (error) {
       next(error);
     }
@@ -547,6 +588,193 @@ function createApp() {
     try {
       await Session.deleteOne({ token_hash: req.tokenHash });
       res.sendStatus(204);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+
+  // Save a score for the authenticated customer
+  app.post('/api/arcade/scores', authenticate, async (req, res, next) => {
+    try {
+      const { game, score } = req.body || {};
+
+      if (!['snake', 'brain-blocks', 'chess'].includes(game)) {
+        throw new ApiError(400, 'Invalid game.');
+      }
+
+      if (!Number.isSafeInteger(score) || score < 0 || score > 1000000) {
+        throw new ApiError(400, 'Score must be a valid whole number.');
+      }
+
+      const savedScore = await ArcadeScore.create({
+        user_id: req.user.id,
+        game,
+        score
+      });
+
+      res.status(201).json({
+        message: 'Arcade score saved successfully.',
+        score: {
+          id: savedScore._id,
+          game: savedScore.game,
+          score: savedScore.score,
+          createdAt: savedScore.createdAt
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Authenticated arcade player profile
+  app.get('/api/arcade/profile', authenticate, async (req, res, next) => {
+    try {
+      const game = typeof req.query.game === 'string'
+        ? req.query.game
+        : 'snake';
+
+      if (!['snake', 'brain-blocks', 'chess'].includes(game)) {
+        throw new ApiError(400, 'Invalid game.');
+      }
+
+      const gameName = game === 'snake'
+        ? 'Snake'
+        : game === 'brain-blocks'
+          ? 'Brain Blocks'
+          : 'Chess';
+
+      const scores = await ArcadeScore.find({
+        user_id: req.user.id,
+        game
+      }).sort({ createdAt: -1 }).lean();
+
+      const gamesPlayed = scores.length;
+      const bestScore = scores.reduce(
+        (best, entry) => Math.max(best, entry.score),
+        0
+      );
+
+      const wins = scores.filter(entry => entry.score === 100).length;
+
+      const achievements = game === 'chess'
+        ? [
+            {
+              id: 'first-victory',
+              name: 'First Victory',
+              description: 'Win your first chess game.',
+              earned: wins >= 1,
+              progress: Math.min(wins, 1),
+              target: 1
+            },
+            {
+              id: 'chess-beginner',
+              name: 'Chess Beginner',
+              description: 'Play 5 chess games.',
+              earned: gamesPlayed >= 5,
+              progress: Math.min(gamesPlayed, 5),
+              target: 5
+            },
+            {
+              id: 'chess-regular',
+              name: 'Chess Regular',
+              description: 'Play 10 chess games.',
+              earned: gamesPlayed >= 10,
+              progress: Math.min(gamesPlayed, 10),
+              target: 10
+            },
+            {
+              id: 'chess-champion',
+              name: 'Chess Champion',
+              description: 'Win 10 chess games.',
+              earned: wins >= 10,
+              progress: Math.min(wins, 10),
+              target: 10
+            }
+          ]
+        : [
+            {
+              id: 'first-game',
+              name: game === 'snake' ? 'First Steps' : 'First Block',
+              description: `Complete your first ${gameName} game.`,
+              earned: gamesPlayed >= 1
+            },
+            {
+              id: 'five-games',
+              name: game === 'snake' ? 'Getting Started' : 'Puzzle Regular',
+              description: `Complete 5 ${gameName} games.`,
+              earned: gamesPlayed >= 5
+            },
+            {
+              id: 'score-100',
+              name: game === 'snake' ? 'Century Club' : 'Century Solver',
+              description: 'Reach a score of 100.',
+              earned: bestScore >= 100
+            },
+            {
+              id: 'score-500',
+              name: game === 'snake' ? 'Snake Master' : 'Block Master',
+              description: `Reach a score of 500 in ${gameName}.`,
+              earned: bestScore >= 500
+            }
+          ];
+
+      res.json({
+        player: {
+          name: req.user.name,
+          gamesPlayed,
+          bestScore,
+          achievements
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Public leaderboard showing each player's best score
+  app.get('/api/arcade/leaderboard', async (req, res, next) => {
+    try {
+      const game = typeof req.query.game === 'string'
+        ? req.query.game
+        : 'snake';
+
+      if (!['snake', 'brain-blocks', 'chess'].includes(game)) {
+        throw new ApiError(400, 'Invalid game.');
+      }
+
+      const leaderboard = await ArcadeScore.aggregate([
+        { $match: { game } },
+        {
+          $group: {
+            _id: '$user_id',
+            bestScore: { $max: '$score' },
+            gamesPlayed: { $sum: 1 }
+          }
+        },
+        { $sort: { bestScore: -1, gamesPlayed: -1, _id: 1 } },
+        { $limit: 50 },
+        {
+          $lookup: {
+            from: 'users',
+            localField: '_id',
+            foreignField: '_id',
+            as: 'player'
+          }
+        },
+        { $unwind: '$player' },
+        {
+          $project: {
+            _id: 0,
+            playerId: '$_id',
+            playerName: '$player.name',
+            bestScore: 1,
+            gamesPlayed: 1
+          }
+        }
+      ]);
+
+      res.json({ game, leaderboard });
     } catch (error) {
       next(error);
     }

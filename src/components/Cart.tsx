@@ -26,6 +26,13 @@ function Cart({ cart, onRemove, onUpdateQuantity, onClearCart, onCheckout }: Car
         cart.map((product, index) => (
 <div className="cart-item" key={`${product.id}-${index}`}>            <h3>{product.name}</h3>
 
+            {product.category === 'Clothing' && (
+              <div className="cart-clothing-options">
+                {product.selectedSize && <p>Size: {product.selectedSize}</p>}
+                {product.selectedColor && <p>Colour: {product.selectedColor}</p>}
+              </div>
+            )}
+
             <p>Price: ₦{product.price.toLocaleString()}</p>
 
             <button
