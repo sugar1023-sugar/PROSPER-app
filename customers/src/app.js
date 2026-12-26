@@ -20,6 +20,7 @@ const ArcadeScore = require('./models/ArcadeScore');
 const ChessMatch = require('./models/ChessMatch');
 const ChessTournament = require('./models/ChessTournament');
 const Session = require('./models/Session');
+const WishlistItem = require('./models/WishlistItem');
 
 const scrypt = promisify(scryptCallback);
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -127,6 +128,56 @@ function requireAdmin(req, res, next) {
   }
 
   next();
+}
+
+function requireCustomer(req, res, next) {
+  if (req.user.role !== 'customer') {
+    return next(new ApiError(403, 'A customer account is required.'));
+  }
+
+  next();
+}
+
+function wishlistProduct(product) {
+  return {
+    ...product,
+    _id: product._id.toString(),
+    id: product.legacyId ?? product._id.toString()
+  };
+}
+
+function isWishlistDuplicateKey(error, userId, productId) {
+  if (error?.code !== 11000) return false;
+
+  const response = error.errorResponse || error;
+  const keyPattern = error.keyPattern || response.keyPattern;
+  const keyValue = error.keyValue || response.keyValue;
+
+  if (keyPattern) {
+    const fields = Object.keys(keyPattern);
+    if (
+      fields.length !== 2 ||
+      keyPattern.user_id !== 1 ||
+      keyPattern.product_id !== 1
+    ) {
+      return false;
+    }
+  }
+
+  if (keyValue) {
+    const fields = Object.keys(keyValue);
+    if (
+      fields.length !== 2 ||
+      !fields.includes('user_id') ||
+      !fields.includes('product_id') ||
+      String(keyValue.user_id) !== String(userId) ||
+      String(keyValue.product_id) !== String(productId)
+    ) {
+      return false;
+    }
+  }
+
+  return Boolean(keyPattern || keyValue);
 }
 
 function createApp() {
@@ -381,6 +432,94 @@ function createApp() {
     }
   });
 
+  // Get the logged-in customer's wishlist
+  app.get('/api/wishlist', authenticate, requireCustomer, async (req, res, next) => {
+    try {
+      const wishlistItems = await WishlistItem.find({ user_id: req.user.id })
+        .populate('product_id')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      const staleItemIds = wishlistItems
+        .filter(item => !item.product_id)
+        .map(item => item._id);
+
+      if (staleItemIds.length) {
+        await WishlistItem.deleteMany({
+          _id: { $in: staleItemIds },
+          user_id: req.user.id
+        });
+      }
+
+      res.json({
+        items: wishlistItems
+          .filter(item => item.product_id)
+          .map(item => wishlistProduct(item.product_id))
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Add a product to the logged-in customer's wishlist
+  app.post('/api/wishlist', authenticate, requireCustomer, async (req, res, next) => {
+    try {
+      const { productId } = req.body || {};
+      if (typeof productId !== 'string' || !mongoose.isObjectIdOrHexString(productId)) {
+        throw new ApiError(400, 'A valid product ID is required.');
+      }
+
+      const product = await Product.findById(productId).lean();
+      if (!product) {
+        throw new ApiError(404, 'Product not found.');
+      }
+
+      const userId = new mongoose.Types.ObjectId(req.user.id);
+      const productObjectId = product._id;
+      let created = false;
+
+      try {
+        const result = await WishlistItem.updateOne(
+          { user_id: userId, product_id: productObjectId },
+          { $setOnInsert: { user_id: userId, product_id: productObjectId } },
+          { upsert: true }
+        );
+        created = result.upsertedCount === 1;
+      } catch (error) {
+        if (!isWishlistDuplicateKey(error, userId, productObjectId)) {
+          throw error;
+        }
+      }
+
+      res.status(created ? 201 : 200).json({
+        product: wishlistProduct(product)
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Remove a product from the logged-in customer's wishlist
+  app.delete('/api/wishlist/:productId', authenticate, requireCustomer, async (req, res, next) => {
+    try {
+      const { productId } = req.params;
+      if (!mongoose.isObjectIdOrHexString(productId)) {
+        throw new ApiError(400, 'A valid product ID is required.');
+      }
+
+      const result = await WishlistItem.deleteOne({
+        user_id: req.user.id,
+        product_id: productId
+      });
+      if (result.deletedCount === 0) {
+        throw new ApiError(404, 'Wishlist item not found.');
+      }
+
+      res.json({ message: 'Wishlist item removed successfully.' });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   // Place an order (logged-in customers only)
   app.post('/api/orders', authenticate, async (req, res, next) => {
