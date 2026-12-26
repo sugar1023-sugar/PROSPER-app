@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const { after, before, test } = require('node:test');
 const mongoose = require('mongoose');
 const { createApp } = require('../src/app');
+const Session = require('../src/models/Session');
 
 let server;
 let baseUrl;
@@ -60,6 +62,20 @@ test('registers an account, rejects duplicate email, and authenticates a session
   assert.equal('password_hash' in registration.data.user, false);
   assert.ok(registration.data.token);
 
+  const session = await Session.findOne({
+    token_hash: createHash('sha256').update(registration.data.token).digest('hex'),
+  });
+  assert.ok(session);
+  assert.equal(
+    session.expires_at.getTime(),
+    session.created_at.getTime() + 7 * 24 * 60 * 60 * 1000
+  );
+  assert.ok(
+    Session.schema.indexes().some(([fields, options]) =>
+      fields.expires_at === 1 && options.expireAfterSeconds === 0
+    )
+  );
+
   const duplicate = await request('/api/auth/register', {
     method: 'POST',
     body: { name: 'Another User', email: 'TAYLOR@example.com', password: 'correct horse' },
@@ -75,9 +91,34 @@ test('registers an account, rejects duplicate email, and authenticates a session
     token: registration.data.token,
   });
   assert.equal(logout.response.status, 204);
+  assert.equal(
+    await Session.findOne({
+      token_hash: createHash('sha256').update(registration.data.token).digest('hex'),
+    }),
+    null
+  );
 
   const expiredSession = await request('/api/auth/me', { token: registration.data.token });
   assert.equal(expiredSession.response.status, 401);
+});
+
+test('rejects an expired session even while its record exists', async () => {
+  const registration = await request('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'Expired User', email: 'expired@example.com', password: 'correct horse' },
+  });
+  assert.equal(registration.response.status, 201);
+
+  const tokenHash = createHash('sha256').update(registration.data.token).digest('hex');
+  const session = await Session.findOne({ token_hash: tokenHash });
+  assert.ok(session);
+  await Session.updateOne(
+    { _id: session._id },
+    { $set: { expires_at: new Date(Date.now() - 1000) } }
+  );
+
+  const profile = await request('/api/auth/me', { token: registration.data.token });
+  assert.equal(profile.response.status, 401);
 });
 
 test('logs in with a correct password and rejects invalid credentials', async () => {
