@@ -1,27 +1,38 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const { after, before, test } = require('node:test');
+const mongoose = require('mongoose');
 const { createApp } = require('../src/app');
-const { createDatabase } = require('../src/database');
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tech4youth-auth-'));
-const db = createDatabase(path.join(directory, 'test.sqlite'));
-const server = createApp({ db }).listen(0);
+let server;
 let baseUrl;
 
 before(async () => {
-  await new Promise((resolve) => server.once('listening', resolve));
+  await mongoose.connect(process.env.MONGO_URI, {
+    dbName: 'tech4youth_auth_test',
+  });
+
+  for (const collection of await mongoose.connection.db.collections()) {
+    await collection.deleteMany({});
+  }
+
+  await new Promise((resolve) => {
+    server = createApp().listen(0, resolve);
+  });
+
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
 after(async () => {
-  await new Promise((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
-  db.close();
-  fs.rmSync(directory, { recursive: true, force: true });
+  if (server) {
+    await new Promise((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+
+  for (const collection of await mongoose.connection.db.collections()) {
+    await collection.deleteMany({});
+  }
+  await mongoose.disconnect();
 });
 
 async function request(pathname, { method = 'GET', body, token } = {}) {
@@ -82,6 +93,29 @@ test('logs in with a correct password and rejects invalid credentials', async ()
     body: { email: 'taylor@example.com', password: 'wrong password' },
   });
   assert.equal(invalidLogin.response.status, 401);
+});
+
+test('rate limits repeated login attempts with a clear 429 response', async () => {
+  const email = 'brute-force-test@example.com';
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const response = await request('/api/auth/login', {
+      method: 'POST',
+      body: { email, password: 'wrong password' },
+    });
+    assert.equal(response.response.status, 401);
+  }
+
+  const limited = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email, password: 'wrong password' },
+  });
+
+  assert.equal(limited.response.status, 429);
+  assert.equal(limited.data.error, 'Too many login attempts. Please try again later.');
+  const retryAfter = Number(limited.response.headers.get('retry-after'));
+  assert.ok(Number.isInteger(retryAfter));
+  assert.ok(retryAfter > 0);
 });
 
 test('validates registration input and requires authentication for account routes', async () => {

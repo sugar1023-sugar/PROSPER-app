@@ -11,6 +11,7 @@ const express = require('express');
 const http = require('node:http');
 const attachChessMultiplayer = require('./chessMultiplayer');
 const mongoose = require('mongoose');
+const { ipKeyGenerator, rateLimit } = require('express-rate-limit');
 const connectDB = require('./config/db');
 const Product = require('./models/Product');
 const Order = require('./models/Order');
@@ -130,6 +131,57 @@ function requireAdmin(req, res, next) {
 
 function createApp() {
   const app = express();
+
+  const configuredProxyHops = Number(process.env.TRUST_PROXY_HOPS);
+  if (Number.isInteger(configuredProxyHops) && configuredProxyHops >= 1 && configuredProxyHops <= 3) {
+    app.set('trust proxy', configuredProxyHops);
+  } else if (process.env.NODE_ENV === 'production') {
+    app.set('trust proxy', 1);
+  } else {
+    app.set('trust proxy', false);
+  }
+
+  const loginRateLimitHandler = (req, res) => {
+    const resetTime = req.rateLimit?.resetTime;
+    const resetMilliseconds = resetTime instanceof Date
+      ? resetTime.getTime()
+      : Number(resetTime);
+    const remainingMilliseconds = Number.isFinite(resetMilliseconds)
+      ? resetMilliseconds - Date.now()
+      : NaN;
+    const retryAfter = Number.isFinite(remainingMilliseconds) && remainingMilliseconds > 0
+      ? Math.ceil(remainingMilliseconds / 1000)
+      : 900;
+
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many login attempts. Please try again later.',
+    });
+  };
+
+  const loginIpLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: loginRateLimitHandler,
+  });
+
+  const loginCredentialLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => {
+      const ip = ipKeyGenerator(req.ip || '0.0.0.0');
+      const email = typeof req.body?.email === 'string'
+        ? req.body.email.trim().toLowerCase()
+        : '';
+      const emailKey = createHash('sha256').update(email).digest('hex');
+      return `${ip}:${emailKey}`;
+    },
+    handler: loginRateLimitHandler,
+  });
 
   const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
     .split(',')
@@ -555,7 +607,7 @@ function createApp() {
   });
 
   // Log in
-  app.post('/api/auth/login', async (req, res, next) => {
+  app.post('/api/auth/login', loginIpLimiter, loginCredentialLimiter, async (req, res, next) => {
     try {
       const { email, password } = req.body || {};
 
