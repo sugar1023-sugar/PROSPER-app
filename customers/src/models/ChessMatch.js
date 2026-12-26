@@ -79,5 +79,12 @@ chessMatchSchema.index(
   { roomCode: 1 },
   { unique: true, sparse: true }
 );
+chessMatchSchema.index(
+  { 'tournament.matchId': 1 },
+  {
+    unique: true,
+    partialFilterExpression: { 'tournament.matchId': { $type: 'objectId' } }
+  }
+);
 
 module.exports = mongoose.model('ChessMatch', chessMatchSchema);

@@ -2,9 +2,8 @@ const { Server } = require('socket.io');
 const { Chess } = require('chess.js');
 const { createHash, randomBytes } = require('node:crypto');
 const Session = require('./models/Session');
-const ArcadeScore = require('./models/ArcadeScore');
-const ChessMatch = require('./models/ChessMatch');
 const ChessTournament = require('./models/ChessTournament');
+const { persistRoomResult } = require('./chessResultPersistence');
 
 const rooms = new Map();
 const tournamentRoomLocks = new Map();
@@ -52,156 +51,15 @@ function getRoomState(room, viewerColor = null) {
   };
 }
 
-async function updateTournamentResult(room) {
-  if (!room.tournament || room.tournamentResultSaved) return;
-
-  const tournament = await ChessTournament.findById(room.tournament.tournamentId);
-  if (!tournament) throw new Error('Tournament no longer exists.');
-
-  let match = null;
-  for (const round of tournament.rounds) {
-    match = round.matches.id(room.tournament.matchId);
-    if (match) break;
-  }
-
-  if (!match) throw new Error('Tournament fixture no longer exists.');
-  if (match.status === 'completed') {
-    room.tournamentResultSaved = true;
-    return;
-  }
-
-  match.status = 'completed';
-  match.result = room.result;
-  match.completedAt = new Date();
-
-  const white = tournament.participants.find(
-    p => p.user_id.toString() === room.players.white.id
-  );
-  const black = tournament.participants.find(
-    p => p.user_id.toString() === room.players.black.id
-  );
-
-  if (!white || !black) throw new Error('Tournament players could not be found.');
-
-  if (room.result === 'draw') {
-    white.points += 1;
-    black.points += 1;
-    white.draws += 1;
-    black.draws += 1;
-  } else if (room.result === 'w') {
-    white.points += 3;
-    white.wins += 1;
-    black.losses += 1;
-  } else {
-    black.points += 3;
-    black.wins += 1;
-    white.losses += 1;
-  }
-
-  const allMatches = tournament.rounds.flatMap(round => round.matches);
-  if (allMatches.every(item => ['completed', 'bye'].includes(item.status))) {
-    tournament.status = 'completed';
-
-    const standings = [...tournament.participants].sort((a, b) =>
-      b.points - a.points ||
-      b.wins - a.wins ||
-      b.draws - a.draws ||
-      a.name.localeCompare(b.name)
-    );
-
-    if (standings.length) {
-      tournament.champion = {
-        user_id: standings[0].user_id,
-        name: standings[0].name
-      };
-    }
-    tournament.completedAt = new Date();
-  }
-
-  await tournament.save();
-  room.tournamentResultSaved = true;
-}
-
 async function saveRoomResult(room) {
   if (room.resultSaved || room.savingResult) return;
   room.savingResult = true;
 
   try {
-    const white = room.players.white;
-    const black = room.players.black;
-    const completedAt = room.completedAt || new Date();
-
-    const termination = room.termination ||
-      (room.game.isCheckmate() ? 'checkmate' :
-       room.game.isDraw() ? 'draw' : 'unknown');
-
-    // Save or retrieve the same match using its unique room code.
-    const match = await ChessMatch.findOneAndUpdate(
-      { roomCode: room.code },
-      {
-        $setOnInsert: {
-          white: { user_id: white.id, name: white.name },
-          black: { user_id: black.id, name: black.name },
-          result: room.result,
-          roomCode: room.code,
-          moves: room.game.history({ verbose: true }),
-          pgn: room.game.pgn(),
-          termination,
-          timeControl: '10+0',
-          tournament: room.tournament ? {
-            tournamentId: room.tournament.tournamentId,
-            matchId: room.tournament.matchId,
-            title: room.tournament.title
-          } : undefined,
-          completedAt
-        }
-      },
-      {
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true
-      }
-    );
-
-    // Each player receives exactly one score record per match.
-    await Promise.all([
-      ArcadeScore.updateOne(
-        { match_id: match._id, user_id: white.id },
-        {
-          $set: {
-            game: 'chess',
-            score: room.result === 'draw' ? 50 :
-              room.result === 'w' ? 100 : 0
-          },
-          $setOnInsert: {
-            user_id: white.id,
-            match_id: match._id
-          }
-        },
-        { upsert: true }
-      ),
-      ArcadeScore.updateOne(
-        { match_id: match._id, user_id: black.id },
-        {
-          $set: {
-            game: 'chess',
-            score: room.result === 'draw' ? 50 :
-              room.result === 'b' ? 100 : 0
-          },
-          $setOnInsert: {
-            user_id: black.id,
-            match_id: match._id
-          }
-        },
-        { upsert: true }
-      )
-    ]);
-
-    if (room.tournament) {
-      await updateTournamentResult(room);
-    }
+    await persistRoomResult(room);
 
     room.resultSaved = true;
+    if (room.tournament) room.tournamentResultSaved = true;
     console.log('Multiplayer chess match saved:', room.code);
   } catch (error) {
     console.error('Could not save chess result:', error.message);
