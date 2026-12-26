@@ -1693,6 +1693,44 @@ p {
   line-height: 1.6;
 }
 
+.chess-promotion-picker {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.chess-promotion-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chess-promotion-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: white;
+  color: #172033;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.chess-promotion-options button span:first-child {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.chess-promotion-options button.chess-promotion-cancel {
+  background: #e9eef5;
+}
+
 .chess-sidebar {
   display: grid;
   gap: 14px;

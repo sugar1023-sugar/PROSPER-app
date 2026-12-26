@@ -18,7 +18,7 @@ import MyOrders from './components/MyOrders';
 import Arcade from './components/Arcade';
 import SnakeGame from './components/SnakeGame';
 import BrainBlocks from './components/BrainBlocks';
-import ChessGame from './components/ChessGame';
+import ChessHub from './components/ChessHub';
 
 type AuthUser = {
   id: number;
@@ -528,7 +528,7 @@ const confirmReset = () => {
 )}
 {showChess ? (
   authUser?.role === 'customer' && token ? (
-    <ChessGame
+    <ChessHub
       playerName={authUser.name}
       token={token}
       onBack={openArcade}

@@ -18,6 +18,13 @@ const VALUES: Record<string, number> = {
   p: 10, n: 30, b: 32, r: 50, q: 90, k: 900
 };
 
+const PROMOTION_PIECES = [
+  { type: 'q', name: 'Queen' },
+  { type: 'r', name: 'Rook' },
+  { type: 'b', name: 'Bishop' },
+  { type: 'n', name: 'Knight' }
+] as const;
+
 function evaluatePosition(game: Chess): number {
   if (game.isCheckmate()) {
     return game.turn() === 'b' ? 10000 : -10000;
@@ -128,6 +135,7 @@ export default function ChessGame({
   const [fen, setFen] = useState(gameRef.current.fen());
   const [selected, setSelected] = useState<Square | null>(null);
   const [legalTargets, setLegalTargets] = useState<Square[]>([]);
+  const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square } | null>(null);
   const [history, setHistory] = useState<Move[]>([]);
   const [thinking, setThinking] = useState(false);
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
@@ -260,17 +268,25 @@ export default function ChessGame({
   }, [fen, finished, game, refreshBoard, difficulty]);
 
   function handleSquareClick(square: Square) {
-    if (thinking || finished || game.turn() !== 'w') return;
+    if (thinking || finished || pendingPromotion || game.turn() !== 'w') return;
 
     const piece = game.get(square);
 
     if (selected && legalTargets.includes(square)) {
+      const isPromotion = game.moves({ square: selected, verbose: true })
+        .some(move => move.to === square && move.isPromotion());
+
+      if (isPromotion) {
+        setPendingPromotion({ from: selected, to: square });
+        setMessage('Choose a piece for your pawn promotion.');
+        return;
+      }
+
       try {
         clockHistoryRef.current.push({ ...clockRef.current });
         game.move({
           from: selected,
-          to: square,
-          promotion: 'q'
+          to: square
         });
 
         refreshBoard();
@@ -292,10 +308,33 @@ export default function ChessGame({
     }
   }
 
+  function completePromotion(promotion: typeof PROMOTION_PIECES[number]['type']) {
+    if (!pendingPromotion) return;
+
+    try {
+      clockHistoryRef.current.push({ ...clockRef.current });
+      game.move({ ...pendingPromotion, promotion });
+      setPendingPromotion(null);
+      refreshBoard();
+      setMessage('Move played.');
+    } catch {
+      setPendingPromotion(null);
+      setMessage('That promotion is not legal.');
+    }
+  }
+
+  function cancelPromotion() {
+    setPendingPromotion(null);
+    setSelected(null);
+    setLegalTargets([]);
+    setMessage('Promotion cancelled. Select a move to try again.');
+  }
+
   function restartGame() {
     gameRef.current = new Chess();
     submittedRef.current = false;
     clockHistoryRef.current = [];
+    setPendingPromotion(null);
     clockRef.current = { white: 600, black: 600 };
     setWhiteTime(600);
     setBlackTime(600);
@@ -405,6 +444,28 @@ export default function ChessGame({
             )}
           </div>
 
+          {pendingPromotion && (
+            <section className="chess-promotion-picker" role="group" aria-label="Choose a promotion piece">
+              <strong>Your pawn reached the last rank. Promote to:</strong>
+              <div className="chess-promotion-options">
+                {PROMOTION_PIECES.map(({ type, name }) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => completePromotion(type)}
+                    aria-label={`Promote to ${name}`}
+                  >
+                    <span aria-hidden="true">{PIECES[`w${type}`]}</span>
+                    <span>{name}</span>
+                  </button>
+                ))}
+                <button type="button" className="chess-promotion-cancel" onClick={cancelPromotion}>
+                  Cancel
+                </button>
+              </div>
+            </section>
+          )}
+
           <div className="chess-player-bar">
             <span>♔ {playerName}</span>
             <strong style={{ fontVariantNumeric: 'tabular-nums', fontSize: 20 }}>
@@ -443,7 +504,7 @@ export default function ChessGame({
 
           <p className="chess-help">
             Select one of your white pieces, then choose a highlighted square.
-            Pawns promote to a queen automatically.
+            When a pawn reaches the last rank, choose a queen, rook, bishop, or knight.
           </p>
         </section>
 

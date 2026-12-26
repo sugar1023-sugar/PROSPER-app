@@ -8,12 +8,16 @@ const {
   timingSafeEqual,
 } = require('node:crypto');
 const express = require('express');
+const http = require('node:http');
+const attachChessMultiplayer = require('./chessMultiplayer');
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 const Product = require('./models/Product');
 const Order = require('./models/Order');
 const User = require('./models/User');
 const ArcadeScore = require('./models/ArcadeScore');
+const ChessMatch = require('./models/ChessMatch');
+const ChessTournament = require('./models/ChessTournament');
 const Session = require('./models/Session');
 
 const scrypt = promisify(scryptCallback);
@@ -627,6 +631,89 @@ function createApp() {
     }
   });
 
+  // Private multiplayer chess match history
+  app.get('/api/arcade/chess-history', authenticate, async (req, res, next) => {
+    try {
+      const matches = await ChessMatch.find({
+        $or: [
+          { 'white.user_id': req.user.id },
+          { 'black.user_id': req.user.id }
+        ]
+      })
+        .sort({ completedAt: -1 })
+        .limit(50)
+        .lean();
+
+      const history = matches.map(match => {
+        const isWhite = match.white.user_id.toString() === req.user.id;
+        const opponent = isWhite ? match.black : match.white;
+
+        return {
+          id: match._id,
+          opponent: opponent.name,
+          yourColor: isWhite ? 'white' : 'black',
+          result: match.result === 'draw'
+            ? 'draw'
+            : match.result === (isWhite ? 'w' : 'b')
+              ? 'win'
+              : 'loss',
+          completedAt: match.completedAt
+        };
+      });
+
+      res.json({ history });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Private multiplayer chess match replay
+  app.get('/api/arcade/chess-history/:id', authenticate, async (req, res, next) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        throw new ApiError(400, 'Invalid chess match ID.');
+      }
+
+      const match = await ChessMatch.findOne({
+        _id: req.params.id,
+        $or: [
+          { 'white.user_id': req.user.id },
+          { 'black.user_id': req.user.id }
+        ]
+      }).lean();
+
+      if (!match) {
+        throw new ApiError(404, 'Chess match not found.');
+      }
+
+      const isWhite = match.white.user_id.toString() === req.user.id;
+      const opponent = isWhite ? match.black : match.white;
+
+      res.json({
+        match: {
+          id: match._id,
+          white: match.white,
+          black: match.black,
+          opponent: opponent.name,
+          yourColor: isWhite ? 'white' : 'black',
+          result: match.result === 'draw'
+            ? 'draw'
+            : match.result === (isWhite ? 'w' : 'b')
+              ? 'win'
+              : 'loss',
+          moves: match.moves || [],
+          pgn: match.pgn || '',
+          termination: match.termination || 'unknown',
+          timeControl: match.timeControl || '10+0',
+          completedAt: match.completedAt,
+          tournament: match.tournament || null
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // Authenticated arcade player profile
   app.get('/api/arcade/profile', authenticate, async (req, res, next) => {
     try {
@@ -732,6 +819,298 @@ function createApp() {
     }
   });
 
+
+  // Calculate competitive chess ranking from completed multiplayer matches
+  function getChessRank(gamesPlayed, wins) {
+    const ranks = [
+      { title: 'Beginner', games: 0, wins: 0 },
+      { title: 'Rising Star', games: 5, wins: 2 },
+      { title: 'Chess Expert', games: 15, wins: 7 },
+      { title: 'Chess Master', games: 30, wins: 18 },
+      { title: 'Grandmaster', games: 50, wins: 35 }
+    ];
+
+    let currentIndex = 0;
+
+    for (let i = 1; i < ranks.length; i++) {
+      if (gamesPlayed >= ranks[i].games && wins >= ranks[i].wins) {
+        currentIndex = i;
+      }
+    }
+
+    const current = ranks[currentIndex];
+    const next = ranks[currentIndex + 1];
+
+    return {
+      title: current.title,
+      nextTitle: next ? next.title : 'Maximum rank reached',
+      gamesNeeded: next ? Math.max(0, next.games - gamesPlayed) : 0,
+      winsNeeded: next ? Math.max(0, next.wins - wins) : 0,
+      progressPercent: next
+        ? Math.floor(Math.min(
+            gamesPlayed / next.games,
+            wins / next.wins
+          ) * 100)
+        : 100
+    };
+  }
+
+  // Authenticated multiplayer chess player profile
+  app.get('/api/arcade/chess-profile', authenticate, async (req, res, next) => {
+    try {
+      const matches = await ChessMatch.find({
+        $or: [
+          { 'white.user_id': req.user.id },
+          { 'black.user_id': req.user.id }
+        ]
+      })
+        .sort({ completedAt: -1 })
+        .lean();
+
+      const tournaments = await ChessTournament.find({
+        'participants.user_id': req.user.id
+      }).lean();
+
+      let tournamentChampionships = 0;
+      let tournamentRunnerUps = 0;
+      let tournamentPoints = 0;
+      let bestTournamentFinish = null;
+      let activeTournaments = 0;
+
+      for (const tournament of tournaments) {
+        const participant = tournament.participants.find(
+          p => p.user_id.toString() === req.user.id
+        );
+
+        if (!participant) continue;
+
+        tournamentPoints += participant.points || 0;
+
+        if (tournament.status !== 'completed') {
+          activeTournaments++;
+          continue;
+        }
+
+        const standings = [...tournament.participants].sort((a, b) =>
+          b.points - a.points ||
+          b.wins - a.wins ||
+          b.draws - a.draws ||
+          a.name.localeCompare(b.name)
+        );
+
+        const placement = standings.findIndex(
+          p => p.user_id.toString() === req.user.id
+        ) + 1;
+
+        if (placement === 1) tournamentChampionships++;
+        if (placement === 2) tournamentRunnerUps++;
+
+        if (
+          placement > 0 &&
+          (bestTournamentFinish === null || placement < bestTournamentFinish)
+        ) {
+          bestTournamentFinish = placement;
+        }
+      }
+
+      const tournamentStats = {
+        tournamentsPlayed: tournaments.length,
+        championships: tournamentChampionships,
+        runnerUps: tournamentRunnerUps,
+        totalPoints: tournamentPoints,
+        activeTournaments,
+        bestFinish: bestTournamentFinish === null
+          ? 'Not yet placed'
+          : bestTournamentFinish === 1
+            ? '1st Place'
+            : bestTournamentFinish === 2
+              ? '2nd Place'
+              : `${bestTournamentFinish}th Place`
+      };
+
+      let wins = 0;
+      let losses = 0;
+      let draws = 0;
+      let whiteGames = 0;
+      let blackGames = 0;
+      let winningStreak = 0;
+
+      const allResults = matches.map(match => {
+        const isWhite = match.white.user_id.toString() === req.user.id;
+        const yourColor = isWhite ? 'white' : 'black';
+        const opponent = isWhite ? match.black : match.white;
+
+        if (isWhite) whiteGames++;
+        else blackGames++;
+
+        const result = match.result === 'draw'
+          ? 'draw'
+          : match.result === (isWhite ? 'w' : 'b')
+            ? 'win'
+            : 'loss';
+
+        if (result === 'win') wins++;
+        else if (result === 'loss') losses++;
+        else draws++;
+
+        return {
+          opponent: opponent.name,
+          yourColor,
+          result,
+          completedAt: match.completedAt
+        };
+      });
+
+      for (const match of allResults) {
+        if (match.result !== 'win') break;
+        winningStreak++;
+      }
+
+      const totalGames = wins + losses + draws;
+      const ranking = getChessRank(totalGames, wins);
+
+      const achievements = [
+        {
+          name: 'First Victory',
+          description: 'Win your first multiplayer match.',
+          earned: wins >= 1
+        },
+        {
+          name: 'Five-Time Winner',
+          description: 'Win five multiplayer matches.',
+          earned: wins >= 5
+        },
+        {
+          name: 'Winning Streak',
+          description: 'Win three consecutive matches.',
+          earned: winningStreak >= 3
+        },
+        {
+          name: 'Veteran',
+          description: 'Complete 25 multiplayer matches.',
+          earned: totalGames >= 25
+        },
+        {
+          name: 'Elite Player',
+          description: 'Complete 50 multiplayer matches.',
+          earned: totalGames >= 50
+        }
+      ];
+
+      res.json({
+        totalGames,
+        wins,
+        losses,
+        draws,
+        winPercentage: totalGames
+          ? Math.round((wins / totalGames) * 1000) / 10
+          : 0,
+        favouriteColor: whiteGames > blackGames
+          ? 'White'
+          : blackGames > whiteGames
+            ? 'Black'
+            : 'Balanced',
+        whiteGames,
+        blackGames,
+        ranking,
+        achievements,
+        recentMatches: allResults.slice(0, 10),
+        tournamentStats
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Public multiplayer chess leaderboard
+  app.get('/api/arcade/chess-leaderboard', async (req, res, next) => {
+    try {
+      const leaderboard = await ChessMatch.aggregate([
+        {
+          $project: {
+            players: [
+              {
+                user_id: '$white.user_id',
+                name: '$white.name',
+                color: 'white',
+                wins: { $cond: [{ $eq: ['$result', 'w'] }, 1, 0] },
+                losses: { $cond: [{ $eq: ['$result', 'b'] }, 1, 0] },
+                draws: { $cond: [{ $eq: ['$result', 'draw'] }, 1, 0] }
+              },
+              {
+                user_id: '$black.user_id',
+                name: '$black.name',
+                color: 'black',
+                wins: { $cond: [{ $eq: ['$result', 'b'] }, 1, 0] },
+                losses: { $cond: [{ $eq: ['$result', 'w'] }, 1, 0] },
+                draws: { $cond: [{ $eq: ['$result', 'draw'] }, 1, 0] }
+              }
+            ]
+          }
+        },
+        { $unwind: '$players' },
+        {
+          $group: {
+            _id: '$players.user_id',
+            playerName: { $first: '$players.name' },
+            gamesPlayed: { $sum: 1 },
+            wins: { $sum: '$players.wins' },
+            losses: { $sum: '$players.losses' },
+            draws: { $sum: '$players.draws' },
+            whiteGames: {
+              $sum: { $cond: [{ $eq: ['$players.color', 'white'] }, 1, 0] }
+            },
+            blackGames: {
+              $sum: { $cond: [{ $eq: ['$players.color', 'black'] }, 1, 0] }
+            }
+          }
+        },
+        {
+          $project: {
+            _id: 0,
+            playerId: { $toString: '$_id' },
+            playerName: 1,
+            gamesPlayed: 1,
+            wins: 1,
+            losses: 1,
+            draws: 1,
+            winPercentage: {
+              $round: [
+                { $multiply: [{ $divide: ['$wins', '$gamesPlayed'] }, 100] },
+                1
+              ]
+            },
+            favouriteColor: {
+              $cond: [
+                { $gt: ['$whiteGames', '$blackGames'] },
+                'White',
+                {
+                  $cond: [
+                    { $gt: ['$blackGames', '$whiteGames'] },
+                    'Black',
+                    'Balanced'
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        { $sort: { wins: -1, winPercentage: -1, gamesPlayed: -1, playerName: 1 } },
+        { $limit: 50 }
+      ]);
+
+      res.json({
+        leaderboard: leaderboard.map((player, index) => ({
+          rank: index + 1,
+          ...player,
+          rankingTitle: getChessRank(player.gamesPlayed, player.wins).title
+        }))
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // Public leaderboard showing each player's best score
   app.get('/api/arcade/leaderboard', async (req, res, next) => {
     try {
@@ -775,6 +1154,180 @@ function createApp() {
       ]);
 
       res.json({ game, leaderboard });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+
+  // Chess Tournament Center
+  app.get('/api/arcade/chess-tournaments', authenticate, async (req, res, next) => {
+    try {
+      const tournaments = await ChessTournament.find()
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
+
+      res.json({
+        tournaments: tournaments.map(t => ({
+          id: t._id,
+          title: t.title,
+          status: t.status,
+          maxPlayers: t.maxPlayers,
+          players: t.participants.length,
+          createdAt: t.createdAt,
+          champion: t.champion || null
+        }))
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/arcade/chess-tournaments', authenticate, async (req, res, next) => {
+    try {
+      if (req.user.role !== 'customer') {
+        throw new ApiError(403, 'A customer account is required.');
+      }
+
+      const title = String(req.body.title || '').trim();
+      const maxPlayers = Number(req.body.maxPlayers);
+
+      if (!title || title.length > 70) {
+        throw new ApiError(400, 'Enter a tournament name of 1 to 70 characters.');
+      }
+      if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 32) {
+        throw new ApiError(400, 'Maximum players must be between 2 and 32.');
+      }
+
+      const tournament = await ChessTournament.create({
+        title,
+        createdBy: req.user.id,
+        maxPlayers,
+        participants: [{ user_id: req.user.id, name: req.user.name }]
+      });
+
+      res.status(201).json({ tournament });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/arcade/chess-tournaments/:id', authenticate, async (req, res, next) => {
+    try {
+      const tournament = await ChessTournament.findById(req.params.id).lean();
+      if (!tournament) throw new ApiError(404, 'Tournament not found.');
+
+      const standings = [...tournament.participants].sort((a, b) =>
+        b.points - a.points ||
+        b.wins - a.wins ||
+        b.draws - a.draws ||
+        a.name.localeCompare(b.name)
+      );
+
+      res.json({ tournament, standings, currentUserId: req.user.id });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/arcade/chess-tournaments/:id/join', authenticate, async (req, res, next) => {
+    try {
+      if (req.user.role !== 'customer') {
+        throw new ApiError(403, 'A customer account is required.');
+      }
+
+      const tournament = await ChessTournament.findById(req.params.id);
+      if (!tournament) throw new ApiError(404, 'Tournament not found.');
+      if (tournament.status !== 'open') {
+        throw new ApiError(400, 'This tournament is no longer accepting players.');
+      }
+
+      const alreadyJoined = tournament.participants.some(
+        p => p.user_id.toString() === req.user.id
+      );
+      if (alreadyJoined) throw new ApiError(409, 'You have already joined this tournament.');
+      if (tournament.participants.length >= tournament.maxPlayers) {
+        throw new ApiError(400, 'This tournament is full.');
+      }
+
+      tournament.participants.push({
+        user_id: req.user.id,
+        name: req.user.name
+      });
+      await tournament.save();
+
+      res.json({ tournament });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/arcade/chess-tournaments/:id/start', authenticate, async (req, res, next) => {
+    try {
+      const tournament = await ChessTournament.findById(req.params.id);
+      if (!tournament) throw new ApiError(404, 'Tournament not found.');
+      if (tournament.createdBy.toString() !== req.user.id) {
+        throw new ApiError(403, 'Only the tournament creator can start it.');
+      }
+      if (tournament.status !== 'open') {
+        throw new ApiError(400, 'This tournament has already started.');
+      }
+      if (tournament.participants.length < 2) {
+        throw new ApiError(400, 'At least two players are required.');
+      }
+
+      const players = tournament.participants.map(p => ({
+        user_id: p.user_id,
+        name: p.name
+      }));
+
+      if (players.length % 2 !== 0) players.push(null);
+
+      let rotation = [...players];
+      const rounds = [];
+
+      for (let roundIndex = 0; roundIndex < rotation.length - 1; roundIndex++) {
+        const matches = [];
+
+        for (let i = 0; i < rotation.length / 2; i++) {
+          const first = rotation[i];
+          const second = rotation[rotation.length - 1 - i];
+
+          if (!first || !second) {
+            const player = first || second;
+            const participant = tournament.participants.find(
+              p => p.user_id.toString() === player.user_id.toString()
+            );
+            participant.points += 3;
+            matches.push({
+              white: player,
+              black: null,
+              status: 'bye',
+              result: 'w',
+              completedAt: new Date()
+            });
+          } else {
+            const white = roundIndex % 2 === 0 ? first : second;
+            const black = roundIndex % 2 === 0 ? second : first;
+            matches.push({ white, black, status: 'pending' });
+          }
+        }
+
+        rounds.push({ number: roundIndex + 1, matches });
+
+        const fixed = rotation[0];
+        const rest = rotation.slice(1);
+        rest.unshift(rest.pop());
+        rotation = [fixed, ...rest];
+      }
+
+      tournament.rounds = rounds;
+      tournament.status = 'in-progress';
+      tournament.startedAt = new Date();
+      await tournament.save();
+
+      res.json({ tournament });
     } catch (error) {
       next(error);
     }
@@ -824,9 +1377,12 @@ if (require.main === module) {
     try {
       await connectDB();
       const app = createApp();
+      const server = http.createServer(app);
 
-      app.listen(port, () => {
-        console.log(`Tech4Youth API listening on port ${port}`);
+      attachChessMultiplayer(server);
+
+      server.listen(port, () => {
+        console.log(`Tech4Youth API and Chess Multiplayer listening on port ${port}`);
       });
     } catch (error) {
       console.error('Server startup failed:', error.message);
