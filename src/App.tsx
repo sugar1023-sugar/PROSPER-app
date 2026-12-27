@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { API_BASE_URL } from './api';
 import Cart from './components/Cart';
 import Navbar from './components/Navbar';
@@ -15,17 +15,73 @@ import Products, { type Product, type CartItem } from './components/Products';
 import AddProduct from './components/AddProduct';
 import AdminOrders from './components/AdminOrders';
 import MyOrders from './components/MyOrders';
+import Wishlist from './components/Wishlist';
 import Arcade from './components/Arcade';
 import SnakeGame from './components/SnakeGame';
 import BrainBlocks from './components/BrainBlocks';
 import ChessHub from './components/ChessHub';
 
 type AuthUser = {
-  id: number;
+  id: number | string;
   name: string;
   email: string;
   role: string;
   createdAt: number;
+};
+
+const WISHLIST_PENDING_REMOVALS_KEY = 'techstore_wishlist_pending_removals';
+const PRODUCT_OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i;
+
+const wishlistPendingRemovalsStorageKey = (userId: string | number) =>
+  `${WISHLIST_PENDING_REMOVALS_KEY}:${encodeURIComponent(String(userId))}`;
+
+const readPendingWishlistRemovalIds = (userId: string | number): string[] => {
+  const storageKey = wishlistPendingRemovalsStorageKey(userId);
+  try {
+    const storedValue = localStorage.getItem(storageKey);
+    if (!storedValue) return [];
+
+    const parsed: unknown = JSON.parse(storedValue);
+    if (!Array.isArray(parsed)) {
+      localStorage.removeItem(storageKey);
+      return [];
+    }
+
+    const validIds = [...new Set(
+      parsed.filter((value): value is string =>
+        typeof value === 'string' && PRODUCT_OBJECT_ID_PATTERN.test(value)
+      )
+    )];
+    if (validIds.length !== parsed.length) {
+      if (validIds.length) {
+        localStorage.setItem(storageKey, JSON.stringify(validIds));
+      } else {
+        localStorage.removeItem(storageKey);
+      }
+    }
+    return validIds;
+  } catch {
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // Storage can be unavailable in restricted browser contexts.
+    }
+    return [];
+  }
+};
+
+const writePendingWishlistRemovalIds = (userId: string | number, productIds: string[]) => {
+  const storageKey = wishlistPendingRemovalsStorageKey(userId);
+  try {
+    const validIds = [...new Set(productIds.filter(id => PRODUCT_OBJECT_ID_PATTERN.test(id)))];
+    if (validIds.length) {
+      localStorage.setItem(storageKey, JSON.stringify(validIds));
+    } else {
+      localStorage.removeItem(storageKey);
+    }
+  } catch {
+    // The React state remains usable if browser storage is unavailable.
+  }
 };
 
 function App() {
@@ -41,6 +97,9 @@ const [showAdminOrders, setShowAdminOrders] = useState(
 );
 const [showMyOrders, setShowMyOrders] = useState(
   () => window.location.pathname === '/my-orders'
+);
+const [showWishlist, setShowWishlist] = useState(
+  () => window.location.pathname === '/wishlist'
 );
 const [showArcade, setShowArcade] = useState(
   () => window.location.pathname === '/arcade'
@@ -75,6 +134,7 @@ const openCart = () => {
   setShowCheckout(false);
   setShowAdminOrders(false);
   setShowMyOrders(false);
+  setShowWishlist(false);
 };
 
 const openHome = () => {
@@ -87,6 +147,7 @@ const openHome = () => {
   setShowCheckout(false);
   setShowAdminOrders(false);
   setShowMyOrders(false);
+  setShowWishlist(false);
 };
 
 const openArcade = () => {
@@ -99,6 +160,7 @@ const openArcade = () => {
   setShowCheckout(false);
   setShowAdminOrders(false);
   setShowMyOrders(false);
+  setShowWishlist(false);
 };
 
 const openCheckout = () => {
@@ -113,6 +175,7 @@ const openCheckout = () => {
   setShowCheckout(true);
   setShowAdminOrders(false);
   setShowMyOrders(false);
+  setShowWishlist(false);
 };
 
 const returnToCart = () => {
@@ -125,6 +188,7 @@ const returnToCart = () => {
   setShowCheckout(false);
   setShowAdminOrders(false);
   setShowMyOrders(false);
+  setShowWishlist(false);
 };
 
 const openAdminOrders = () => {
@@ -138,6 +202,7 @@ const openAdminOrders = () => {
   setShowCheckout(false);
   setShowAdminOrders(true);
   setShowMyOrders(false);
+  setShowWishlist(false);
 };
 
 const openMyOrders = () => {
@@ -151,6 +216,21 @@ const openMyOrders = () => {
   setShowCheckout(false);
   setShowAdminOrders(false);
   setShowMyOrders(true);
+  setShowWishlist(false);
+};
+
+const openWishlist = () => {
+  if (authUser?.role !== 'customer' || !token) return;
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
+  window.history.pushState({}, '', '/wishlist');
+  setShowCart(false);
+  setShowCheckout(false);
+  setShowAdminOrders(false);
+  setShowMyOrders(false);
+  setShowWishlist(true);
 };
 
 useEffect(() => {
@@ -159,6 +239,7 @@ useEffect(() => {
     setShowCheckout(window.location.pathname === '/checkout');
     setShowAdminOrders(window.location.pathname === '/admin/orders');
     setShowMyOrders(window.location.pathname === '/my-orders');
+    setShowWishlist(window.location.pathname === '/wishlist');
     setShowArcade(window.location.pathname === '/arcade');
     setShowSnake(window.location.pathname === '/arcade/snake');
     setShowBrainBlocks(window.location.pathname === '/arcade/brain-blocks');
@@ -185,6 +266,18 @@ const [searchTerm, setSearchTerm] = useState('');
 const [newProduct, setNewProduct] = useState<Product | null>(null);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('techstore_token'));
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [wishlist, setWishlist] = useState<Product[]>([]);
+  const [wishlistLoading, setWishlistLoading] = useState(false);
+  const [wishlistError, setWishlistError] = useState('');
+  const [wishlistRefreshKey, setWishlistRefreshKey] = useState(0);
+  const [pendingWishlistRemovalIds, setPendingWishlistRemovalIds] = useState<string[]>([]);
+  const [pendingWishlistRemovalUserId, setPendingWishlistRemovalUserId] = useState<string | null>(null);
+  const wishlistMutationVersion = useRef(0);
+  const wishlistOwnerRef = useRef('');
+  const wishlistCartAddedRef = useRef<{ userId: string | null; productIds: Set<string> }>({
+    userId: null,
+    productIds: new Set(),
+  });
   const [showLogin, setShowLogin] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
   const [registerName, setRegisterName] = useState('');
@@ -216,6 +309,236 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
       });
   }, [token]);
 
+  useEffect(() => {
+    if (!token || authUser?.role !== 'customer') {
+      setPendingWishlistRemovalIds([]);
+      setPendingWishlistRemovalUserId(null);
+      wishlistCartAddedRef.current = { userId: null, productIds: new Set() };
+      return;
+    }
+
+    const userId = String(authUser.id);
+    const pendingIds = readPendingWishlistRemovalIds(authUser.id);
+    setPendingWishlistRemovalUserId(userId);
+    setPendingWishlistRemovalIds(pendingIds);
+    wishlistCartAddedRef.current = { userId, productIds: new Set(pendingIds) };
+  }, [token, authUser?.id, authUser?.role]);
+
+  useEffect(() => {
+    if (!token || authUser?.role !== 'customer') {
+      wishlistOwnerRef.current = '';
+      setWishlist([]);
+      setWishlistLoading(false);
+      setWishlistError('');
+      return;
+    }
+
+    let active = true;
+    const ownerKey = `${token}:${authUser.id}`;
+    wishlistOwnerRef.current = ownerKey;
+    const requestVersion = wishlistMutationVersion.current;
+    setWishlist([]);
+    setWishlistLoading(true);
+    setWishlistError('');
+
+    fetch(`${API_BASE_URL}/api/wishlist`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || 'Unable to load your wishlist.');
+        }
+        if (!Array.isArray(data.items)) {
+          throw new Error('The wishlist response was invalid.');
+        }
+        if (active && requestVersion === wishlistMutationVersion.current) {
+          setWishlist(data.items);
+        }
+      })
+      .catch(error => {
+        if (active && requestVersion === wishlistMutationVersion.current) {
+          setWishlistError(error instanceof Error ? error.message : 'Unable to load your wishlist.');
+        }
+      })
+      .finally(() => {
+        if (active && requestVersion === wishlistMutationVersion.current) {
+          setWishlistLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+      if (wishlistOwnerRef.current === ownerKey) wishlistOwnerRef.current = '';
+    };
+  }, [token, authUser?.id, authUser?.role, wishlistRefreshKey]);
+
+  const removeWishlistProduct = async (productId: string) => {
+    if (!token || authUser?.role !== 'customer') {
+      throw new Error('Please log in with a customer account to update your wishlist.');
+    }
+
+    const ownerKey = `${token}:${authUser.id}`;
+    wishlistMutationVersion.current += 1;
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/wishlist/${encodeURIComponent(productId)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      const data = await response.json();
+      if (!response.ok && response.status !== 404) {
+        throw new Error(data.error || 'Unable to remove this product from your wishlist.');
+      }
+    } catch (error) {
+      if (wishlistOwnerRef.current === ownerKey) {
+        setWishlistRefreshKey(current => current + 1);
+      }
+      throw error;
+    }
+
+    if (wishlistOwnerRef.current !== ownerKey) return;
+    if (wishlistCartAddedRef.current.userId === String(authUser.id)) {
+      wishlistCartAddedRef.current.productIds.delete(productId);
+    }
+    const remainingPendingIds = readPendingWishlistRemovalIds(authUser.id)
+      .filter(id => id !== productId);
+    writePendingWishlistRemovalIds(authUser.id, remainingPendingIds);
+    setPendingWishlistRemovalIds(current => current.filter(id => id !== productId));
+    setWishlist(current => current.filter(product => product._id !== productId));
+    setWishlistLoading(false);
+    setWishlistError('');
+  };
+
+  const toggleWishlistProduct = async (product: Product) => {
+    if (!token || authUser?.role !== 'customer') {
+      setAuthMessage('Please log in with a customer account to save products to your wishlist.');
+      setShowRegister(false);
+      setShowLogin(true);
+      return;
+    }
+    if (!product._id) {
+      throw new Error('This product cannot be saved because it has no valid product ID.');
+    }
+
+    if (wishlist.some(item => item._id === product._id)) {
+      await removeWishlistProduct(product._id);
+      return;
+    }
+
+    const ownerKey = `${token}:${authUser.id}`;
+    wishlistMutationVersion.current += 1;
+    let data: { error?: string; product?: Product };
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/wishlist`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ productId: product._id }),
+      });
+      data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to save this product to your wishlist.');
+      }
+    } catch (error) {
+      if (wishlistOwnerRef.current === ownerKey) {
+        setWishlistRefreshKey(current => current + 1);
+      }
+      throw error;
+    }
+
+    if (wishlistOwnerRef.current !== ownerKey) return;
+    const savedProduct = data.product?._id ? data.product : product;
+    setWishlist(current => (
+      current.some(item => item._id === product._id)
+        ? current
+        : [savedProduct, ...current]
+    ));
+    setWishlistLoading(false);
+    setWishlistError('');
+  };
+
+  const moveWishlistProductToCart = async (
+    product: Product,
+    selectedSize: string,
+    selectedColor: string
+  ) => {
+    if (!product._id) {
+      throw new Error('This wishlist item is unavailable because it has no valid product ID.');
+    }
+    if (!token || authUser?.role !== 'customer') {
+      throw new Error('Please log in with a customer account to move items to your cart.');
+    }
+    const ownerKey = `${token}:${authUser.id}`;
+    const userId = String(authUser.id);
+    const persistedPendingIds = readPendingWishlistRemovalIds(authUser.id);
+    if (wishlistCartAddedRef.current.userId !== userId) {
+      wishlistCartAddedRef.current = {
+        userId,
+        productIds: new Set(persistedPendingIds),
+      };
+      setPendingWishlistRemovalUserId(userId);
+      setPendingWishlistRemovalIds(persistedPendingIds);
+    } else {
+      wishlistCartAddedRef.current.productIds = new Set(persistedPendingIds);
+    }
+
+    if (wishlistCartAddedRef.current.productIds.has(product._id)) {
+      await removeWishlistProduct(product._id);
+      return;
+    }
+
+    const catalogResponse = await fetch(`${API_BASE_URL}/api/products`);
+    const catalog = await catalogResponse.json();
+    if (!catalogResponse.ok) {
+      throw new Error(catalog.error || 'Unable to check current product availability.');
+    }
+    if (!Array.isArray(catalog)) {
+      throw new Error('The product catalogue response was invalid.');
+    }
+    if (wishlistOwnerRef.current !== ownerKey) {
+      throw new Error('Your account changed. Please retry moving this product to your cart.');
+    }
+
+    const currentProduct = (catalog as Product[]).find(item => item._id === product._id);
+    if (!currentProduct) {
+      await removeWishlistProduct(product._id);
+      throw new Error('This product is no longer available and has been removed from your wishlist.');
+    }
+
+    const requiresSize = currentProduct.category === 'Clothing' && Boolean(currentProduct.sizes?.length);
+    const requiresColor = currentProduct.category === 'Clothing' && Boolean(currentProduct.colors?.length);
+    if (requiresSize && (!selectedSize || !currentProduct.sizes?.includes(selectedSize))) {
+      setWishlist(current => current.map(item => item._id === product._id ? currentProduct : item));
+      throw new Error('Product options changed. Please select an available size before moving it to your cart.');
+    }
+    if (requiresColor && (!selectedColor || !currentProduct.colors?.includes(selectedColor))) {
+      setWishlist(current => current.map(item => item._id === product._id ? currentProduct : item));
+      throw new Error('Product options changed. Please select an available colour before moving it to your cart.');
+    }
+
+    addToCart({
+      ...currentProduct,
+      selectedSize: requiresSize ? selectedSize : '',
+      selectedColor: requiresColor ? selectedColor : '',
+    });
+    wishlistCartAddedRef.current.productIds.add(product._id);
+    const pendingIds = [...wishlistCartAddedRef.current.productIds];
+    writePendingWishlistRemovalIds(authUser.id, pendingIds);
+    setPendingWishlistRemovalUserId(userId);
+    setPendingWishlistRemovalIds(pendingIds);
+    try {
+      await removeWishlistProduct(product._id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to remove this product from your wishlist.';
+      throw new Error(`The product was added to your cart, but wishlist removal failed. Retry to remove it from your wishlist. It will not be added to your cart again. ${message}`);
+    }
+  };
+
   const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAuthMessage('');
@@ -237,6 +560,8 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
       localStorage.setItem('techstore_token', data.token);
       setToken(data.token);
       setAuthUser(data.user);
+      wishlistOwnerRef.current = '';
+      setWishlist([]);
       setLoginPassword('');
       setShowLogin(false);
       setAuthMessage('');
@@ -271,6 +596,8 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
       localStorage.setItem('techstore_token', data.token);
       setToken(data.token);
       setAuthUser(data.user);
+      wishlistOwnerRef.current = '';
+      setWishlist([]);
       setLoginPassword('');
       setRegisterName('');
       setShowRegister(false);
@@ -298,6 +625,9 @@ const [newProduct, setNewProduct] = useState<Product | null>(null);
     localStorage.removeItem('techstore_token');
     setToken(null);
     setAuthUser(null);
+    wishlistOwnerRef.current = '';
+    setWishlist([]);
+    setWishlistError('');
     setNewProduct(null);
   };
   const addToCart = (product: Product & {
@@ -453,6 +783,7 @@ const confirmReset = () => {
   onHomeClick={openHome}
   onAdminOrdersClick={openAdminOrders}
   onMyOrdersClick={openMyOrders}
+  onWishlistClick={openWishlist}
   onArcadeClick={openArcade}
   searchTerm={searchTerm}
   onSearchChange={setSearchTerm}
@@ -643,6 +974,47 @@ const confirmReset = () => {
       <button className="btn btn-dark" onClick={openHome}>Return to Store</button>
     </section>
   )
+) : showWishlist ? (
+  authUser?.role === 'customer' && token ? (
+    <Wishlist
+      items={wishlist}
+      loading={wishlistLoading}
+      error={wishlistError}
+      onRetry={() => setWishlistRefreshKey(current => current + 1)}
+      pendingRemovalProductIds={wishlist.flatMap(product => (
+        product._id &&
+        authUser &&
+        pendingWishlistRemovalUserId === String(authUser.id) &&
+        pendingWishlistRemovalIds.includes(product._id)
+          ? [product._id]
+          : []
+      ))}
+      onRemove={product => {
+        if (!product._id) {
+          return Promise.reject(new Error('This wishlist item has no valid product ID.'));
+        }
+        return removeWishlistProduct(product._id);
+      }}
+      onMoveToCart={moveWishlistProductToCart}
+      onBack={openHome}
+    />
+  ) : token && !authUser ? (
+    <section className="cart wishlist-page">
+      <h2>Checking your account…</h2>
+      <p>Your wishlist will appear when sign-in is verified.</p>
+    </section>
+  ) : (
+    <section className="cart wishlist-page">
+      <h2>Wishlist unavailable</h2>
+      <p>Please log in with a customer account to view your wishlist.</p>
+      <button className="btn btn-dark" onClick={() => {
+        setAuthMessage('Please log in with a customer account to view your wishlist.');
+        setShowRegister(false);
+        setShowLogin(true);
+      }}>Log In</button>
+      <button className="btn btn-outline-dark" onClick={openHome}>Return to Store</button>
+    </section>
+  )
 ) : showCheckout ? (
   <section className="cart">
     {checkoutSuccess ? (
@@ -817,6 +1189,8 @@ const confirmReset = () => {
 
 <Products
   onAddToCart={addToCart}
+  onToggleWishlist={toggleWishlistProduct}
+  wishlistProductIds={wishlist.flatMap(product => product._id ? [product._id] : [])}
   searchTerm={searchTerm}
   newProduct={newProduct}
   token={token}

@@ -26,13 +26,24 @@ type ProductsProps = {
     selectedSize?: string;
     selectedColor?: string;
   }) => void;
+  onToggleWishlist: (product: Product) => Promise<void>;
+  wishlistProductIds: string[];
   searchTerm: string;
   newProduct?: Product | null;
   token?: string | null;
   isAdmin?: boolean;
 };
 
-function Products({ onAddToCart, searchTerm, newProduct, token, isAdmin }: ProductsProps) {  const productsRef = useRef<HTMLElement>(null);
+function Products({
+  onAddToCart,
+  onToggleWishlist,
+  wishlistProductIds,
+  searchTerm,
+  newProduct,
+  token,
+  isAdmin,
+}: ProductsProps) {
+  const productsRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (searchTerm.trim()) {
@@ -77,6 +88,31 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
   });
   const [adminMessage, setAdminMessage] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
+  const [wishlistActionBusy, setWishlistActionBusy] = useState<string | null>(null);
+  const [wishlistActionError, setWishlistActionError] = useState('');
+
+  const toggleWishlist = async (product: Product) => {
+    if (!product._id) {
+      setWishlistActionError('This product cannot be saved because it has no valid product ID.');
+      return;
+    }
+
+    setWishlistActionBusy(product._id);
+    setWishlistActionError('');
+    try {
+      await onToggleWishlist(product);
+    } catch (error) {
+      setWishlistActionError(
+        error instanceof Error ? error.message : 'Unable to update your wishlist.'
+      );
+    } finally {
+      setWishlistActionBusy(null);
+    }
+  };
+
+  const isWishlisted = (product: Product) => (
+    Boolean(product._id && wishlistProductIds.includes(product._id))
+  );
 
   const startEditing = (product: Product) => {
     setEditingProduct(product);
@@ -292,6 +328,7 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
       </select>
 
       {/* Product cards */}
+{wishlistActionError && <p className="wishlist-action-error" role="alert">{wishlistActionError}</p>}
 <div className="product-container" id="product-list">
       {sortedProducts.length === 0 ? (
     <p className="no-results">
@@ -330,6 +367,18 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
 )}
 
             <h4>₦{product.price.toLocaleString()}</h4>
+
+            <button
+              type="button"
+              className="wishlist-action-button"
+              onClick={() => void toggleWishlist(product)}
+              disabled={!product._id || wishlistActionBusy === product._id}
+              aria-pressed={isWishlisted(product)}
+            >
+              {wishlistActionBusy === product._id
+                ? 'Updating...'
+                : isWishlisted(product) ? '♥ Remove from Wishlist' : '♡ Save to Wishlist'}
+            </button>
 
             <button onClick={() => {
               setSelectedSize('');
@@ -530,6 +579,22 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
                 <h3 className="details-price">
                   ₦{selectedProduct.price.toLocaleString()}
                 </h3>
+
+                <button
+                  type="button"
+                  className="wishlist-action-button"
+                  onClick={() => void toggleWishlist(selectedProduct)}
+                  disabled={!selectedProduct._id || wishlistActionBusy === selectedProduct._id}
+                  aria-pressed={isWishlisted(selectedProduct)}
+                >
+                  {wishlistActionBusy === selectedProduct._id
+                    ? 'Updating...'
+                    : isWishlisted(selectedProduct) ? '♥ Remove from Wishlist' : '♡ Save to Wishlist'}
+                </button>
+
+                {wishlistActionError && (
+                  <p className="wishlist-action-error" role="alert">{wishlistActionError}</p>
+                )}
 
                 <button
                   onClick={() => {
