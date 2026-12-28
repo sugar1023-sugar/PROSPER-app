@@ -21,6 +21,7 @@ const ChessMatch = require('./models/ChessMatch');
 const ChessTournament = require('./models/ChessTournament');
 const Session = require('./models/Session');
 const WishlistItem = require('./models/WishlistItem');
+const Review = require('./models/Review');
 
 const scrypt = promisify(scryptCallback);
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -143,6 +144,76 @@ function wishlistProduct(product) {
     ...product,
     _id: product._id.toString(),
     id: product.legacyId ?? product._id.toString()
+  };
+}
+
+function isDuplicateReviewError(error) {
+  if (error?.code !== 11000) return false;
+
+  const response = error.errorResponse || error;
+  const keyPattern = error.keyPattern || response.keyPattern;
+  if (keyPattern) {
+    const fields = Object.keys(keyPattern);
+    return fields.length === 2 &&
+      keyPattern.product === 1 &&
+      keyPattern.customer === 1;
+  }
+
+  return `${error.message || ''} ${response.errmsg || ''}`.includes('product_1_customer_1');
+}
+
+function validateReviewInput(input, { partial = false } = {}) {
+  const update = {};
+
+  if (!partial || Object.hasOwn(input, 'rating')) {
+    if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) {
+      throw new ApiError(400, 'Rating must be a whole number between 1 and 5.');
+    }
+    update.rating = input.rating;
+  }
+
+  if (!partial || Object.hasOwn(input, 'body')) {
+    if (
+      typeof input.body !== 'string' ||
+      input.body.trim().length < 10 ||
+      input.body.trim().length > 2000
+    ) {
+      throw new ApiError(400, 'Review comment must be between 10 and 2000 characters.');
+    }
+    update.body = input.body.trim();
+  }
+
+  if (Object.hasOwn(input, 'title')) {
+    if (typeof input.title !== 'string' || input.title.trim().length > 120) {
+      throw new ApiError(400, 'Review title must be no longer than 120 characters.');
+    }
+    update.title = input.title.trim();
+  } else if (!partial) {
+    update.title = '';
+  }
+
+  if (partial && Object.keys(update).length === 0) {
+    throw new ApiError(400, 'At least one review field must be provided.');
+  }
+
+  return update;
+}
+
+async function getReviewSummary(productId) {
+  const [summary] = await Review.aggregate([
+    { $match: { product: new mongoose.Types.ObjectId(String(productId)) } },
+    {
+      $group: {
+        _id: null,
+        ratingAverage: { $avg: '$rating' },
+        reviewCount: { $sum: 1 }
+      }
+    }
+  ]);
+
+  return {
+    ratingAverage: summary ? Math.round(summary.ratingAverage * 100) / 100 : 0,
+    reviewCount: summary?.reviewCount || 0
   };
 }
 
@@ -427,6 +498,165 @@ function createApp() {
       }
 
       res.json({ message: 'Product deleted successfully.' });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/products/:productId/reviews', async (req, res, next) => {
+    try {
+      const { productId } = req.params;
+      if (!mongoose.isObjectIdOrHexString(productId)) {
+        throw new ApiError(400, 'Invalid product ID.');
+      }
+
+      const product = await Product.findById(productId).select('_id').lean();
+      if (!product) {
+        throw new ApiError(404, 'Product not found.');
+      }
+
+      const parsePositiveInteger = (value, fallback, maximum) => {
+        if (value === undefined) return fallback;
+        if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+        const parsed = Number(value);
+        return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= maximum
+          ? parsed
+          : null;
+      };
+      const page = parsePositiveInteger(req.query.page, 1, Number.MAX_SAFE_INTEGER);
+      const limit = parsePositiveInteger(req.query.limit, 10, 100);
+      if (page === null || limit === null) {
+        throw new ApiError(400, 'Page and limit must be positive integers; limit cannot exceed 100.');
+      }
+
+      const summary = await getReviewSummary(product._id);
+      const total = summary.reviewCount;
+      const totalPages = Math.ceil(total / limit);
+      const reviews = page > totalPages
+        ? []
+        : await Review.find({ product: product._id })
+          .populate('customer', 'name')
+          .sort({ createdAt: -1, _id: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean();
+
+      res.json({
+        reviews,
+        page,
+        limit,
+        total,
+        totalPages,
+        ...summary
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/products/:productId/reviews', authenticate, requireCustomer, async (req, res, next) => {
+    try {
+      const { productId } = req.params;
+      if (!mongoose.isObjectIdOrHexString(productId)) {
+        throw new ApiError(400, 'Invalid product ID.');
+      }
+
+      const product = await Product.findById(productId).select('_id').lean();
+      if (!product) {
+        throw new ApiError(404, 'Product not found.');
+      }
+
+      const purchasedProduct = await Order.exists({
+        customer: req.user.id,
+        status: 'delivered',
+        'items.product': product._id
+      });
+      if (!purchasedProduct) {
+        throw new ApiError(403, 'A delivered order containing this product is required to leave a review.');
+      }
+
+      const reviewFields = validateReviewInput(req.body || {});
+      let review;
+      try {
+        review = await Review.create({
+          product: product._id,
+          customer: req.user.id,
+          ...reviewFields
+        });
+      } catch (error) {
+        if (isDuplicateReviewError(error)) {
+          throw new ApiError(409, 'You have already reviewed this product.');
+        }
+        throw error;
+      }
+
+      try {
+        const [savedReview, summary] = await Promise.all([
+          Review.findById(review._id)
+            .populate('customer', 'name')
+            .lean(),
+          getReviewSummary(product._id)
+        ]);
+        res.status(201).json({ review: savedReview, ...summary });
+      } catch (error) {
+        console.error('Review saved but response enrichment failed:', error);
+        res.status(201).json({
+          review: review.toObject(),
+          saved: true,
+          summaryAvailable: false,
+          message: 'Your review was saved, but its rating summary could not be refreshed.'
+        });
+      }
+    } catch (error) {
+      if (isDuplicateReviewError(error)) {
+        return next(new ApiError(409, 'You have already reviewed this product.'));
+      }
+      next(error);
+    }
+  });
+
+  app.put('/api/reviews/:reviewId', authenticate, requireCustomer, async (req, res, next) => {
+    try {
+      const { reviewId } = req.params;
+      if (!mongoose.isObjectIdOrHexString(reviewId)) {
+        throw new ApiError(400, 'Invalid review ID.');
+      }
+
+      const update = validateReviewInput(req.body || {}, { partial: true });
+      const review = await Review.findOneAndUpdate(
+        { _id: reviewId, customer: req.user.id },
+        { $set: update },
+        { returnDocument: 'after', runValidators: true }
+      ).populate('customer', 'name');
+
+      if (!review) {
+        throw new ApiError(404, 'Review not found.');
+      }
+
+      const summary = await getReviewSummary(review.product);
+      res.json({ review, ...summary });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete('/api/reviews/:reviewId', authenticate, requireCustomer, async (req, res, next) => {
+    try {
+      const { reviewId } = req.params;
+      if (!mongoose.isObjectIdOrHexString(reviewId)) {
+        throw new ApiError(400, 'Invalid review ID.');
+      }
+
+      const review = await Review.findOneAndDelete({
+        _id: reviewId,
+        customer: req.user.id
+      });
+      if (!review) {
+        throw new ApiError(404, 'Review not found.');
+      }
+
+      const summary = await getReviewSummary(review.product);
+      res.json({ message: 'Review deleted successfully.', ...summary });
     } catch (error) {
       next(error);
     }
