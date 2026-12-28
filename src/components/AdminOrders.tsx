@@ -28,6 +28,7 @@ type Order = {
 type AdminOrdersProps = {
   token: string;
   onBack: () => void;
+  onDashboard: () => void;
 };
 
 const statuses = [
@@ -38,11 +39,12 @@ const statuses = [
   'cancelled'
 ];
 
-function AdminOrders({ token, onBack }: AdminOrdersProps) {
+function AdminOrders({ token, onBack, onDashboard }: AdminOrdersProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updatingId, setUpdatingId] = useState('');
+  const statusLabel = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
 
   const loadOrders = async () => {
     try {
@@ -58,7 +60,7 @@ function AdminOrders({ token, onBack }: AdminOrdersProps) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Unable to load orders.');
+        throw new Error(data.error || data.message || 'Unable to load orders.');
       }
 
       setOrders(data.orders || []);
@@ -93,7 +95,7 @@ function AdminOrders({ token, onBack }: AdminOrdersProps) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Unable to update order.');
+        throw new Error(data.error || data.message || 'Unable to update order.');
       }
 
       setOrders(current =>
@@ -111,51 +113,57 @@ function AdminOrders({ token, onBack }: AdminOrdersProps) {
   };
 
   return (
-    <section className="cart">
+    <section className="cart admin-orders-page" aria-labelledby="admin-orders-heading">
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
         <div>
-          <h2>Admin Orders Dashboard</h2>
+          <span className="page-eyebrow">Store administration</span>
+          <h2 id="admin-orders-heading">Order management</h2>
           <p>View customer orders and manage their delivery status.</p>
         </div>
 
-        <button className="btn btn-dark" onClick={onBack}>
-          ← Back to Store
-        </button>
+        <div className="admin-dashboard-actions">
+          <button className="admin-secondary-button" onClick={onBack}>← Back to Store</button>
+          <button className="admin-primary-button" onClick={onDashboard}>Dashboard</button>
+        </div>
       </div>
 
-      <button className="btn btn-outline-dark mb-4" onClick={loadOrders}>
-        Refresh Orders
+      <button className="admin-secondary-button admin-refresh-button" onClick={loadOrders} disabled={loading}>
+        {loading ? 'Refreshing…' : 'Refresh orders'}
       </button>
 
-      {error && <p className="text-danger">{error}</p>}
+      {error && <p className="admin-orders-error" role="alert">{error}</p>}
 
       {loading ? (
-        <p>Loading orders...</p>
+        <p role="status" className="admin-orders-loading">Loading orders…</p>
       ) : orders.length === 0 ? (
-        <p>No customer orders have been placed yet.</p>
+        <div className="admin-orders-empty">
+          <h3>No orders yet</h3>
+          <p>Orders will appear here when customers complete checkout.</p>
+        </div>
       ) : (
-        <div className="row g-4">
+        <div className="admin-order-list">
           {orders.map(order => (
-            <div className="col-12" key={order._id}>
-              <div className="card shadow-sm p-3">
-                <div className="d-flex justify-content-between flex-wrap gap-2">
+            <article className="admin-order-card" key={order._id}>
+                <div className="admin-order-card-header">
                   <div>
-                    <h5>Order #{order._id.slice(-8)}</h5>
-                    <p className="mb-1">
+                    <span className="admin-order-reference">Order #{order._id.slice(-8)}</span>
+                    <p>
                       Customer: {order.customer?.name || order.delivery.fullName}
                     </p>
-                    <p className="mb-1">
+                    <p>
                       Email: {order.customer?.email || 'Not available'}
                     </p>
-                    <small className="text-muted">
+                    <small>
                       {new Date(order.createdAt).toLocaleString()}
                     </small>
                   </div>
 
-                  <div>
-                    <strong>Total: ₦{order.total.toLocaleString()}</strong>
-                    <p className="mt-2 mb-1">Order Status</p>
+                  <div className="admin-order-status-controls">
+                    <strong className="admin-order-total">₦{order.total.toLocaleString()}</strong>
+                    <span className={`admin-status admin-status-${order.status}`}>{statusLabel(order.status)}</span>
+                    <label htmlFor={`admin-order-status-${order._id}`}>Update status</label>
                     <select
+                      id={`admin-order-status-${order._id}`}
                       className="form-select"
                       value={order.status}
                       disabled={updatingId === order._id}
@@ -165,39 +173,40 @@ function AdminOrders({ token, onBack }: AdminOrdersProps) {
                     >
                       {statuses.map(status => (
                         <option key={status} value={status}>
-                          {status.charAt(0).toUpperCase() + status.slice(1)}
+                          {statusLabel(status)}
                         </option>
                       ))}
                     </select>
                     {updatingId === order._id && (
-                      <small>Updating...</small>
+                      <small role="status">Updating…</small>
                     )}
                   </div>
                 </div>
 
-                <hr />
-
-                <h6>Items Ordered</h6>
-                {order.items.map((item, index) => (
-                  <p key={index} className="mb-1">
-                    {item.productName}
-                    {item.size ? ` · Size: ${item.size}` : ''}
-                    {item.color ? ` · Colour: ${item.color}` : ''}
-                    {' '}— Quantity: {item.quantity} —
-                    ₦{item.unitPrice.toLocaleString()} each
-                  </p>
-                ))}
-
-                <hr />
-
-                <h6>Delivery Details</h6>
-                <p className="mb-1">{order.delivery.fullName}</p>
-                <p className="mb-1">{order.delivery.phone}</p>
-                <p className="mb-0">
-                  {order.delivery.address}, {order.delivery.city}
-                </p>
-              </div>
-            </div>
+                <div className="admin-order-details-grid">
+                  <section>
+                    <h3>Items</h3>
+                    <ul>
+                      {order.items.map((item, index) => (
+                        <li key={`${order._id}-${index}`}>
+                          <span>
+                            {item.productName}
+                            {item.size ? ` · Size: ${item.size}` : ''}
+                            {item.color ? ` · Colour: ${item.color}` : ''}
+                          </span>
+                          <span>Qty {item.quantity} · ₦{item.unitPrice.toLocaleString()} each</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                  <section>
+                    <h3>Delivery</h3>
+                    <p>{order.delivery.fullName}</p>
+                    <p>{order.delivery.phone}</p>
+                    <p>{order.delivery.address}, {order.delivery.city}</p>
+                  </section>
+                </div>
+            </article>
           ))}
         </div>
       )}

@@ -14,6 +14,7 @@ import ResetConfirmation from './components/ResetConfirmation';
 import Products, { type Product, type CartItem } from './components/Products';
 import AddProduct from './components/AddProduct';
 import AdminOrders from './components/AdminOrders';
+import AdminDashboard from './components/AdminDashboard';
 import MyOrders from './components/MyOrders';
 import Wishlist from './components/Wishlist';
 import Arcade from './components/Arcade';
@@ -95,6 +96,9 @@ const [showCheckout, setShowCheckout] = useState(
 const [showAdminOrders, setShowAdminOrders] = useState(
   () => window.location.pathname === '/admin/orders'
 );
+const [showAdminDashboard, setShowAdminDashboard] = useState(
+  () => window.location.pathname === '/admin'
+);
 const [showMyOrders, setShowMyOrders] = useState(
   () => window.location.pathname === '/my-orders'
 );
@@ -133,6 +137,7 @@ const openCart = () => {
   setShowCart(true);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowAdminDashboard(false);
   setShowMyOrders(false);
   setShowWishlist(false);
 };
@@ -146,6 +151,7 @@ const openHome = () => {
   setShowCart(false);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowAdminDashboard(false);
   setShowMyOrders(false);
   setShowWishlist(false);
 };
@@ -159,6 +165,7 @@ const openArcade = () => {
   setShowCart(false);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowAdminDashboard(false);
   setShowMyOrders(false);
   setShowWishlist(false);
 };
@@ -174,6 +181,7 @@ const openCheckout = () => {
   setShowCart(false);
   setShowCheckout(true);
   setShowAdminOrders(false);
+  setShowAdminDashboard(false);
   setShowMyOrders(false);
   setShowWishlist(false);
 };
@@ -187,6 +195,7 @@ const returnToCart = () => {
   setShowCart(true);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowAdminDashboard(false);
   setShowMyOrders(false);
   setShowWishlist(false);
 };
@@ -201,6 +210,22 @@ const openAdminOrders = () => {
   setShowCart(false);
   setShowCheckout(false);
   setShowAdminOrders(true);
+  setShowAdminDashboard(false);
+  setShowMyOrders(false);
+  setShowWishlist(false);
+};
+
+const openAdminDashboard = () => {
+  if (authUser?.role !== 'admin' || !token) return;
+  setShowSnake(false);
+  setShowBrainBlocks(false);
+  setShowChess(false);
+  setShowArcade(false);
+  window.history.pushState({}, '', '/admin');
+  setShowCart(false);
+  setShowCheckout(false);
+  setShowAdminOrders(false);
+  setShowAdminDashboard(true);
   setShowMyOrders(false);
   setShowWishlist(false);
 };
@@ -215,6 +240,7 @@ const openMyOrders = () => {
   setShowCart(false);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowAdminDashboard(false);
   setShowMyOrders(true);
   setShowWishlist(false);
 };
@@ -229,6 +255,7 @@ const openWishlist = () => {
   setShowCart(false);
   setShowCheckout(false);
   setShowAdminOrders(false);
+  setShowAdminDashboard(false);
   setShowMyOrders(false);
   setShowWishlist(true);
 };
@@ -238,6 +265,7 @@ useEffect(() => {
     setShowCart(window.location.pathname === '/cart');
     setShowCheckout(window.location.pathname === '/checkout');
     setShowAdminOrders(window.location.pathname === '/admin/orders');
+    setShowAdminDashboard(window.location.pathname === '/admin');
     setShowMyOrders(window.location.pathname === '/my-orders');
     setShowWishlist(window.location.pathname === '/wishlist');
     setShowArcade(window.location.pathname === '/arcade');
@@ -260,8 +288,6 @@ const [cart, setCart] = useState<CartItem[]>(() => {
 useEffect(() => {
   localStorage.setItem('techstore_cart', JSON.stringify(cart));
 }, [cart]);
-const [email, setEmail] = useState('');
-const [subscribed, setSubscribed] = useState(false);
 const [searchTerm, setSearchTerm] = useState('');
 const [newProduct, setNewProduct] = useState<Product | null>(null);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('techstore_token'));
@@ -724,6 +750,7 @@ const confirmReset = () => {
 
   const handleCheckout = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (checkoutLoading) return;
 
     if (!token) {
       setCheckoutError('Please log in before placing your order.');
@@ -782,11 +809,14 @@ const confirmReset = () => {
   onCartClick={openCart}
   onHomeClick={openHome}
   onAdminOrdersClick={openAdminOrders}
+  onAdminDashboardClick={openAdminDashboard}
   onMyOrdersClick={openMyOrders}
   onWishlistClick={openWishlist}
   onArcadeClick={openArcade}
   searchTerm={searchTerm}
   onSearchChange={setSearchTerm}
+  cartCount={cart.reduce((count, item) => count + item.quantity, 0)}
+  wishlistCount={wishlist.length}
   user={authUser}
   onLoginClick={() => {
     setAuthMessage('');
@@ -805,33 +835,41 @@ const confirmReset = () => {
 
       <form onSubmit={showRegister ? handleRegister : handleLogin}>
         {showRegister && (
-          <input
-            className="form-control mb-3"
-            type="text"
-            placeholder="Full name"
-            value={registerName}
-            onChange={(event) => setRegisterName(event.target.value)}
-            required
-          />
+          <>
+            <label className="form-field-label" htmlFor="auth-full-name">Full name</label>
+            <input
+              id="auth-full-name"
+              className="form-control mb-3"
+              type="text"
+              autoComplete="name"
+              value={registerName}
+              onChange={(event) => setRegisterName(event.target.value)}
+              required
+            />
+          </>
         )}
+        <label className="form-field-label" htmlFor="auth-email">Email address</label>
         <input
+          id="auth-email"
           className="form-control mb-3"
           type="email"
-          placeholder="Email address"
+          autoComplete="email"
           value={loginEmail}
           onChange={(event) => setLoginEmail(event.target.value)}
           required
         />
+        <label className="form-field-label" htmlFor="auth-password">Password</label>
         <input
+          id="auth-password"
           className="form-control mb-3"
           type="password"
-          placeholder="Password (minimum 8 characters)"
+          autoComplete={showRegister ? 'new-password' : 'current-password'}
           value={loginPassword}
           onChange={(event) => setLoginPassword(event.target.value)}
           minLength={8}
           required
         />
-        {authMessage && <p className="text-danger mb-3">{authMessage}</p>}
+        {authMessage && <p className="text-danger mb-3" role="alert">{authMessage}</p>}
         <button className="btn btn-dark w-100" type="submit" disabled={authLoading}>
           {authLoading
             ? (showRegister ? 'Creating account...' : 'Logging in...')
@@ -954,9 +992,23 @@ const confirmReset = () => {
       setShowLogin(true);
     }}
   />
+) : showAdminDashboard ? (
+  authUser?.role === 'admin' && token ? (
+    <AdminDashboard
+      token={token}
+      onBack={openHome}
+      onOpenOrders={openAdminOrders}
+    />
+  ) : (
+    <section className="cart">
+      <h2>Access Denied</h2>
+      <p>Only administrators can view the store dashboard.</p>
+      <button className="btn btn-dark" onClick={openHome}>Return to Store</button>
+    </section>
+  )
 ) : showAdminOrders ? (
   authUser?.role === 'admin' && token ? (
-    <AdminOrders token={token} onBack={openHome} />
+    <AdminOrders token={token} onBack={openHome} onDashboard={openAdminDashboard} />
   ) : (
     <section className="cart">
       <h2>Access Denied</h2>
@@ -1016,97 +1068,111 @@ const confirmReset = () => {
     </section>
   )
 ) : showCheckout ? (
-  <section className="cart">
+  <section className="cart checkout-page" aria-labelledby="checkout-heading">
     {checkoutSuccess ? (
-      <div className="text-center py-5">
-        <h2>Order Placed Successfully!</h2>
+      <div className="checkout-success-state" role="status">
+        <span className="checkout-success-icon" aria-hidden="true">✓</span>
+        <h2>Order placed successfully</h2>
         <p>Thank you for shopping with TechStore.</p>
-        <p>Your order reference is:</p>
-        <strong>{orderNumber}</strong>
-        <p className="mt-3">Your order has been saved successfully.</p>
-        <button className="btn btn-dark mt-3" onClick={openHome}>
+        <p>Your order reference</p>
+        <strong className="checkout-order-reference">{orderNumber}</strong>
+        <p>Your order has been saved successfully.</p>
+        <button type="button" className="cart-checkout-button" onClick={openHome}>
           Continue Shopping
         </button>
       </div>
     ) : (
       <>
-        <h2>Checkout</h2>
-        <p>Please enter your delivery details.</p>
+        <header className="checkout-heading">
+          <span className="page-eyebrow">Almost there</span>
+          <h2 id="checkout-heading">Delivery and checkout</h2>
+          <p>Enter the delivery details for this order.</p>
+        </header>
 
-        <form onSubmit={handleCheckout}>
-          <input
-            className="form-control mb-3"
-            type="text"
-            placeholder="Full name"
-            value={deliveryDetails.fullName}
-            onChange={event => setDeliveryDetails({
-              ...deliveryDetails, fullName: event.target.value
-            })}
-            required
-          />
+        <form className="checkout-layout" onSubmit={handleCheckout}>
+          <div className="checkout-fields">
+            <h3>Delivery details</h3>
+            <label htmlFor="delivery-full-name">Full name</label>
+            <input
+              id="delivery-full-name"
+              className="form-control"
+              type="text"
+              autoComplete="name"
+              value={deliveryDetails.fullName}
+              onChange={event => setDeliveryDetails({ ...deliveryDetails, fullName: event.target.value })}
+              required
+            />
 
-          <input
-            className="form-control mb-3"
-            type="tel"
-            placeholder="Phone number"
-            value={deliveryDetails.phone}
-            onChange={event => setDeliveryDetails({
-              ...deliveryDetails, phone: event.target.value
-            })}
-            required
-          />
+            <label htmlFor="delivery-phone">Phone number</label>
+            <input
+              id="delivery-phone"
+              className="form-control"
+              type="tel"
+              autoComplete="tel"
+              value={deliveryDetails.phone}
+              onChange={event => setDeliveryDetails({ ...deliveryDetails, phone: event.target.value })}
+              required
+            />
 
-          <textarea
-            className="form-control mb-3"
-            placeholder="Delivery address"
-            value={deliveryDetails.address}
-            onChange={event => setDeliveryDetails({
-              ...deliveryDetails, address: event.target.value
-            })}
-            required
-          />
+            <label htmlFor="delivery-address">Delivery address</label>
+            <textarea
+              id="delivery-address"
+              className="form-control"
+              autoComplete="street-address"
+              value={deliveryDetails.address}
+              onChange={event => setDeliveryDetails({ ...deliveryDetails, address: event.target.value })}
+              required
+            />
 
-          <input
-            className="form-control mb-3"
-            type="text"
-            placeholder="City"
-            value={deliveryDetails.city}
-            onChange={event => setDeliveryDetails({
-              ...deliveryDetails, city: event.target.value
-            })}
-            required
-          />
+            <label htmlFor="delivery-city">City</label>
+            <input
+              id="delivery-city"
+              className="form-control"
+              type="text"
+              autoComplete="address-level2"
+              value={deliveryDetails.city}
+              onChange={event => setDeliveryDetails({ ...deliveryDetails, city: event.target.value })}
+              required
+            />
+          </div>
 
-          <h3>Order Summary</h3>
-          {cart.map(item => (
-            <p key={`${String(item.id)}-${item.selectedSize || ''}-${item.selectedColor || ''}`}>
-              {item.name}
-              {item.selectedSize ? ` · Size: ${item.selectedSize}` : ''}
-              {item.selectedColor ? ` · Colour: ${item.selectedColor}` : ''}
-              {' '}× {item.quantity} — ₦
-              {(item.price * item.quantity).toLocaleString()}
-            </p>
-          ))}
-          <h4>
-            Total: ₦{cart.reduce(
-              (sum, item) => sum + item.price * item.quantity, 0
-            ).toLocaleString()}
-          </h4>
+          <aside className="checkout-order-summary">
+            <h3>Order summary</h3>
+            {cart.map(item => (
+              <div className="checkout-summary-item" key={`${String(item.id)}-${item.selectedSize || ''}-${item.selectedColor || ''}`}>
+                <div>
+                  <strong>{item.name}</strong>
+                  <span>
+                    {item.selectedSize ? `Size: ${item.selectedSize} · ` : ''}
+                    {item.selectedColor ? `Colour: ${item.selectedColor} · ` : ''}
+                    Qty {item.quantity}
+                  </span>
+                </div>
+                <strong>₦{(item.price * item.quantity).toLocaleString()}</strong>
+              </div>
+            ))}
+            <div className="checkout-summary-total">
+              <span>Order total</span>
+              <strong>₦{cart.reduce((sum, item) => sum + item.price * item.quantity, 0).toLocaleString()}</strong>
+            </div>
+            <p className="checkout-payment-note">Payment is not collected in this checkout flow.</p>
 
           {checkoutError && (
-            <p className="text-danger">{checkoutError}</p>
+            <p className="checkout-error" role="alert">{checkoutError}</p>
           )}
 
           <button
-            className="btn btn-dark w-100 mt-3"
+            className="cart-checkout-button"
             type="submit"
             disabled={checkoutLoading || cart.length === 0}
+            aria-busy={checkoutLoading}
           >
-            {checkoutLoading ? 'Placing Order...' : 'Place Order'}
+            {checkoutLoading ? 'Placing order…' : 'Place order'}
           </button>
+          </aside>
         </form>
 
-        <button className="btn btn-outline-dark mt-3" onClick={returnToCart}>
+        <button type="button" className="cart-clear-button checkout-back-button" onClick={returnToCart}>
           Back to Cart
         </button>
       </>
@@ -1135,51 +1201,28 @@ const confirmReset = () => {
 ) : (
   <>
 
-<Hero />
-<div className="promo-banner">
-  <div className="promo-content">
-    <span className="promo-tag">SPECIAL OFFER</span>
-    <h2>Upgrade Your Tech Today!</h2>
-    <p>
-      Discover amazing deals on smartphones, laptops and accessories.
-    </p>
-    <button
-      onClick={() =>
-        document.getElementById('product-list')?.scrollIntoView({
-          behavior: 'smooth',
-        })
-      }
-    >
-      Shop Now →
-    </button>
-    </div>
+<Hero onShop={() =>
+  document.getElementById('product-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+} />
 
-  <div className="promo-image">
-    <img
-      src="https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500"
-      alt="Featured smartphone"
-    />
-  </div>
-</div>
-
-{/* Customer Benefits */}
+{/* Store information */}
 <div className="benefits-section">
   <div className="benefit-card">
-    <span>🚚</span>
-    <h3>Fast Delivery</h3>
-    <p>Get your orders delivered quickly.</p>
+    <span aria-hidden="true">★</span>
+    <h3>Real customer reviews</h3>
+    <p>Read ratings and reviews from customers who have received their order.</p>
   </div>
 
   <div className="benefit-card">
-    <span>🛡️</span>
-    <h3>Secure Payments</h3>
-    <p>Shop confidently with secure checkout.</p>
+    <span aria-hidden="true">✓</span>
+    <h3>Clear order details</h3>
+    <p>Review your order summary and provide delivery details at checkout.</p>
   </div>
 
   <div className="benefit-card">
-    <span>🎧</span>
-    <h3>24/7 Support</h3>
-    <p>We're always here to help you.</p>
+    <span aria-hidden="true">↗</span>
+    <h3>Order status updates</h3>
+    <p>See your current order status from your account’s order history.</p>
   </div>
 </div>
 
@@ -1192,47 +1235,25 @@ const confirmReset = () => {
   onToggleWishlist={toggleWishlistProduct}
   wishlistProductIds={wishlist.flatMap(product => product._id ? [product._id] : [])}
   searchTerm={searchTerm}
+  onSearchChange={setSearchTerm}
   newProduct={newProduct}
   token={token}
+  currentUserId={authUser?.id ?? null}
+  isCustomer={authUser?.role === 'customer'}
+  onReviewLoginRequired={() => {
+    setAuthMessage('Please log in with a customer account to submit a product review.');
+    setShowRegister(false);
+    setShowLogin(true);
+  }}
   isAdmin={authUser?.role === 'admin'}
 />
 {/* Newsletter Section */}
 <div className="newsletter-section">
   <h2>Stay Updated with TechStore</h2>
-  <p>
-    Subscribe to receive updates about new products,
-    exclusive offers and special deals.
-  </p>
-
-  <form
-  className="newsletter-form"
-  onSubmit={(event) => {
-    event.preventDefault();
-    setSubscribed(true);
-  }}
->
-  <input
-    type="email"
-    placeholder="Enter your email address"
-    value={email}
-    onChange={(event) => {
-      setEmail(event.target.value);
-      setSubscribed(false);
-    }}
-    required
-  />
-
-  <button type="submit">
-    Subscribe
-  </button>
-</form>
-
-{subscribed && (
-  <p className="subscribe-success">
-    🎉 Thank you for subscribing to TechStore!
-  </p>
-)}
+  <p>Newsletter subscriptions are coming soon. This feature is not available yet.</p>
 </div>
+<details className="counter-demo">
+  <summary>Open the classroom counter demo</summary>
  <div className="text-end mb-3">
   <button
     className="btn btn-dark"
@@ -1292,6 +1313,7 @@ const confirmReset = () => {
 
         </div>
       </div>
+      </details>
 
       {/* TechStore Footer */}
 <footer className="techstore-footer">

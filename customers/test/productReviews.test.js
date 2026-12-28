@@ -157,6 +157,63 @@ test('public review listing returns paginated reviews and rating summary', async
   assert.equal('email' in result.data.reviews[0].customer, false);
 });
 
+test('product catalogue includes bulk review summaries without changing product ratings', async () => {
+  const reviewedProduct = await createProduct({ rating: 3 });
+  const unratedProduct = await createProduct({ name: 'Unreviewed product', rating: 2 });
+  const customer = await registerCustomer('Catalogue Reviewer', 'catalogue-reviewer@example.com');
+  await createOrder(customer.user.id, reviewedProduct._id);
+  const created = await postReview(reviewedProduct._id, customer.token, validReview({ rating: 5 }));
+  assert.equal(created.response.status, 201);
+
+  const result = await request('/api/products');
+  assert.equal(result.response.status, 200);
+  const reviewed = result.data.find(product => product._id === reviewedProduct._id.toString());
+  const unrated = result.data.find(product => product._id === unratedProduct._id.toString());
+  assert.ok(reviewed);
+  assert.ok(unrated);
+  assert.equal(reviewed.rating, 3);
+  assert.equal(reviewed.ratingAverage, 5);
+  assert.equal(reviewed.reviewCount, 1);
+  assert.equal(unrated.rating, 2);
+  assert.equal(unrated.ratingAverage, 0);
+  assert.equal(unrated.reviewCount, 0);
+});
+
+test('catalogue review aggregation matches only listed products and skips empty catalogues', async () => {
+  const product = await createProduct();
+  const customer = await registerCustomer('Scoped Aggregate Reviewer', 'scoped-aggregate@example.com');
+  await createOrder(customer.user.id, product._id);
+  await postReview(product._id, customer.token);
+  await Review.create({
+    product: new mongoose.Types.ObjectId(),
+    customer: new mongoose.Types.ObjectId(),
+    rating: 4,
+    body: 'Orphan review for aggregation scope.'
+  });
+
+  const originalAggregate = Review.aggregate;
+  const aggregatePipelines = [];
+  try {
+    Review.aggregate = function (pipeline) {
+      aggregatePipelines.push(pipeline);
+      return originalAggregate.call(this, pipeline);
+    };
+    const result = await request('/api/products');
+    assert.equal(result.response.status, 200);
+    assert.equal(aggregatePipelines.length, 1);
+    assert.deepEqual(aggregatePipelines[0][0].$match.product.$in, [product._id]);
+
+    await Product.deleteMany({});
+    aggregatePipelines.length = 0;
+    const emptyResult = await request('/api/products');
+    assert.equal(emptyResult.response.status, 200);
+    assert.deepEqual(emptyResult.data, []);
+    assert.equal(aggregatePipelines.length, 0);
+  } finally {
+    Review.aggregate = originalAggregate;
+  }
+});
+
 test('review listing pagination returns only the requested page', async () => {
   const product = await createProduct();
   const reviewers = await Promise.all([

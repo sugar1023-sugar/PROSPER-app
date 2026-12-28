@@ -347,10 +347,37 @@ function createApp() {
   app.get('/api/products', async (req, res, next) => {
     try {
       const products = await Product.find().sort({ createdAt: 1 }).lean();
+      if (products.length === 0) {
+        return res.json([]);
+      }
 
-      res.json(products.map((product) => ({
+      const reviewSummaries = await Review.aggregate([
+        {
+          $match: {
+            product: { $in: products.map(product => product._id) }
+          }
+        },
+        {
+          $group: {
+            _id: '$product',
+            ratingAverage: { $avg: '$rating' },
+            reviewCount: { $sum: 1 }
+          }
+        }
+      ]);
+      const summariesByProductId = new Map(reviewSummaries.map(summary => [
+        String(summary._id),
+        {
+          ratingAverage: Math.round(summary.ratingAverage * 100) / 100,
+          reviewCount: summary.reviewCount
+        }
+      ]));
+
+      res.json(products.map(product => ({
         ...product,
         id: product.legacyId ?? product._id.toString(),
+        ratingAverage: summariesByProductId.get(String(product._id))?.ratingAverage ?? 0,
+        reviewCount: summariesByProductId.get(String(product._id))?.reviewCount ?? 0
       })));
     } catch (error) {
       next(error);
@@ -880,6 +907,73 @@ function createApp() {
         .lean();
 
       res.json({ orders });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/admin/dashboard', authenticate, requireAdmin, async (req, res, next) => {
+    try {
+      const [orderSummary, categoryCounts, recentOrders] = await Promise.all([
+        Order.aggregate([
+          {
+            $group: {
+              _id: null,
+              totalOrders: { $sum: 1 },
+              totalSales: {
+                $sum: {
+                  $cond: [{ $ne: ['$status', 'cancelled'] }, '$total', 0]
+                }
+              },
+              pendingOrders: {
+                $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] }
+              },
+              deliveredOrders: {
+                $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, 1, 0] }
+              }
+            }
+          }
+        ]),
+        Product.aggregate([
+          {
+            $group: {
+              _id: '$category',
+              productCount: { $sum: 1 }
+            }
+          },
+          { $sort: { _id: 1 } }
+        ]),
+        Order.find()
+          .populate('customer', 'name')
+          .sort({ createdAt: -1 })
+          .limit(8)
+          .lean()
+      ]);
+      const summary = orderSummary[0] || {
+        totalOrders: 0,
+        totalSales: 0,
+        pendingOrders: 0,
+        deliveredOrders: 0
+      };
+      const productCount = categoryCounts.reduce((total, category) => total + category.productCount, 0);
+
+      res.json({
+        summary: {
+          totalOrders: summary.totalOrders,
+          totalSales: Math.round(summary.totalSales * 100) / 100,
+          pendingOrders: summary.pendingOrders,
+          deliveredOrders: summary.deliveredOrders,
+          productCount
+        },
+        inventory: {
+          stockQuantitiesTracked: false,
+          categories: categoryCounts.map(category => ({
+            category: category._id,
+            productCount: category.productCount
+          }))
+        },
+        recentOrders
+      });
     } catch (error) {
       next(error);
     }

@@ -45,7 +45,7 @@ function MyOrders({ token, onBack }: MyOrdersProps) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Unable to load your orders.');
+        throw new Error(data.error || data.message || 'Unable to load your orders.');
       }
 
       setOrders(data.orders || []);
@@ -72,33 +72,36 @@ function MyOrders({ token, onBack }: MyOrdersProps) {
         return 'text-warning';
     }
   };
+  const orderStatuses = ['pending', 'processing', 'shipped', 'delivered'];
+  const statusLabel = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
 
   return (
-    <section className="cart">
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+    <section className="cart my-orders-page" aria-labelledby="my-orders-heading">
+      <div className="order-page-header">
         <div>
-          <h2>My Orders</h2>
+          <span className="page-eyebrow">Your account</span>
+          <h2 id="my-orders-heading">My orders</h2>
           <p>View your purchases and track your delivery status.</p>
         </div>
 
-        <button className="btn btn-dark" onClick={onBack}>
+        <button type="button" className="admin-secondary-button" onClick={onBack}>
           ← Back to Store
         </button>
       </div>
 
-      <button className="btn btn-outline-dark mb-4" onClick={loadOrders}>
-        Refresh Orders
+      <button type="button" className="admin-secondary-button order-refresh-button" onClick={loadOrders} disabled={loading}>
+        {loading ? 'Refreshing…' : 'Refresh orders'}
       </button>
 
-      {error && <p className="text-danger">{error}</p>}
+      {error && <p className="orders-error" role="alert">{error}</p>}
 
       {loading ? (
-        <p>Loading your orders...</p>
+        <p className="orders-loading" role="status">Loading your orders…</p>
       ) : orders.length === 0 ? (
-        <div className="text-center py-5">
+        <div className="orders-empty-state">
           <h4>You have no orders yet.</h4>
           <p>Your purchases will appear here after checkout.</p>
-          <button className="btn btn-dark" onClick={onBack}>
+          <button type="button" className="admin-primary-button" onClick={onBack}>
             Start Shopping
           </button>
         </div>
@@ -106,48 +109,67 @@ function MyOrders({ token, onBack }: MyOrdersProps) {
         <div className="row g-4">
           {orders.map(order => (
             <div className="col-12" key={order._id}>
-              <div className="card shadow-sm p-3">
-                <div className="d-flex justify-content-between flex-wrap gap-2">
+              <article className="card shadow-sm p-3 order-tracking-card">
+                <div className="order-card-heading">
                   <div>
-                    <h5>Order #{order._id.slice(-8)}</h5>
-                    <small className="text-muted">
-                      Placed: {new Date(order.createdAt).toLocaleString()}
-                    </small>
-                  </div>
-
-                  <div>
-                    <strong>Total: ₦{order.total.toLocaleString()}</strong>
-                    <p className="mt-2 mb-0">
-                      Status:{' '}
-                      <strong className={statusClass(order.status)}>
-                        {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
-                      </strong>
+                    <h3>Order #{order._id.slice(-8)}</h3>
+                    <p className="order-placed-date">
+                      Placed {new Date(order.createdAt).toLocaleDateString()}
                     </p>
+                  </div>
+                  <div>
+                    <strong className="order-total">₦{order.total.toLocaleString()}</strong>
+                    <span className={`order-status-badge ${statusClass(order.status)}`}>
+                      {statusLabel(order.status)}
+                    </span>
                   </div>
                 </div>
 
-                <hr />
-
-                <h6>Items Ordered</h6>
-                {order.items.map((item, index) => (
-                  <p key={index} className="mb-1">
-                    {item.productName}
-                    {item.size ? ` · Size: ${item.size}` : ''}
-                    {item.color ? ` · Colour: ${item.color}` : ''}
-                    {' '}— Quantity: {item.quantity} —
-                    ₦{item.unitPrice.toLocaleString()} each
+                {order.status === 'cancelled' ? (
+                  <p className="order-cancelled-notice" role="status">
+                    This order was cancelled.
                   </p>
-                ))}
+                ) : (
+                  <ol className="order-progress" aria-label={`Order status: ${order.status}`}>
+                    {orderStatuses.map((status, index) => {
+                      const currentIndex = orderStatuses.indexOf(order.status);
+                      const isComplete = currentIndex >= index;
+                      return (
+                        <li
+                          key={status}
+                          className={`${isComplete ? 'is-complete' : ''}${status === order.status ? ' is-current' : ''}`}
+                        >
+                          <span className="order-progress-marker" aria-hidden="true">
+                            {isComplete ? '✓' : index + 1}
+                          </span>
+                          <span>{statusLabel(status)}</span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
 
-                <hr />
-
-                <h6>Delivery Details</h6>
-                <p className="mb-1">{order.delivery.fullName}</p>
-                <p className="mb-1">{order.delivery.phone}</p>
-                <p className="mb-0">
-                  {order.delivery.address}, {order.delivery.city}
-                </p>
-              </div>
+                <details className="order-details">
+                  <summary>Order details and delivery</summary>
+                  <h4>Items ordered</h4>
+                  <ul className="order-item-list">
+                    {order.items.map((item, index) => (
+                      <li key={`${order._id}-${index}`}>
+                        <span>
+                          {item.productName}
+                          {item.size ? ` · Size: ${item.size}` : ''}
+                          {item.color ? ` · Colour: ${item.color}` : ''}
+                        </span>
+                        <span>× {item.quantity} · ₦{item.unitPrice.toLocaleString()} each</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <h4>Delivery information</h4>
+                  <p className="mb-1">{order.delivery.fullName}</p>
+                  <p className="mb-1">{order.delivery.phone}</p>
+                  <p className="mb-0">{order.delivery.address}, {order.delivery.city}</p>
+                </details>
+              </article>
             </div>
           ))}
         </div>

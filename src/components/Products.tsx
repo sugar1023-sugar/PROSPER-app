@@ -1,12 +1,34 @@
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { API_BASE_URL } from '../api';
+import ProductReviews from './ProductReviews';
+const isProductList = (data: unknown): data is Product[] => (
+  Array.isArray(data) && data.every((product: unknown) => (
+    typeof product === 'object' &&
+    product !== null &&
+    'id' in product &&
+    (typeof product.id === 'string' || typeof product.id === 'number') &&
+    'name' in product &&
+    typeof product.name === 'string' &&
+    'price' in product &&
+    typeof product.price === 'number' &&
+    'category' in product &&
+    typeof product.category === 'string' &&
+    'image' in product &&
+    typeof product.image === 'string' &&
+    'description' in product &&
+    typeof product.description === 'string'
+  ))
+);
+
 export type Product = {
   id: number | string;
   _id?: string;
   name: string;
   price: number;
   rating: number;
+  ratingAverage?: number;
+  reviewCount?: number;
   category: string;
   image: string;
   description: string;
@@ -14,6 +36,9 @@ export type Product = {
   sizes?: string[];
   colors?: string[];
 };
+
+const hasReviewSummaries = (products: Product[]) =>
+  products.some(product => (product.reviewCount ?? 0) > 0);
 
 export type CartItem = Product & {
   quantity: number;
@@ -29,8 +54,12 @@ type ProductsProps = {
   onToggleWishlist: (product: Product) => Promise<void>;
   wishlistProductIds: string[];
   searchTerm: string;
+  onSearchChange: (value: string) => void;
   newProduct?: Product | null;
   token?: string | null;
+  currentUserId?: string | number | null;
+  isCustomer?: boolean;
+  onReviewLoginRequired: () => void;
   isAdmin?: boolean;
 };
 
@@ -39,29 +68,45 @@ function Products({
   onToggleWishlist,
   wishlistProductIds,
   searchTerm,
+  onSearchChange,
   newProduct,
   token,
+  currentUserId,
+  isCustomer,
+  onReviewLoginRequired,
   isAdmin,
 }: ProductsProps) {
-  const productsRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    if (searchTerm.trim()) {
-      productsRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
-    }
-  }, [searchTerm]);
-
   const [products, setProducts] = useState<Product[]>([]);
-  
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState('');
+
+  const loadProducts = useCallback(async (signal?: AbortSignal) => {
+    setProductsLoading(true);
+    setProductsError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/products`, { signal });
+      const data: unknown = await response.json();
+      if (!response.ok) {
+        const message = typeof data === 'object' && data !== null && 'error' in data
+          ? String(data.error)
+          : 'Unable to load products.';
+        throw new Error(message);
+      }
+      if (!isProductList(data)) throw new Error('The product catalogue response was invalid.');
+      setProducts(data);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setProductsError(error instanceof Error ? error.message : 'Unable to load products.');
+    } finally {
+      if (!signal?.aborted) setProductsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-  fetch(`${API_BASE_URL}/api/products`)
-    .then((response) => response.json())
-    .then((data: Product[]) => setProducts(data))
-    .catch((error) => console.error('Error fetching products:', error));
-}, []);
+    const controller = new AbortController();
+    void loadProducts(controller.signal);
+    return () => controller.abort();
+  }, [loadProducts]);
 useEffect(() => {
   if (newProduct) {
     setProducts((prev) => {
@@ -75,12 +120,12 @@ useEffect(() => {
 }, [newProduct]);
 const [selectedCategory, setSelectedCategory] = useState('All');
   const [sortOrder, setSortOrder] = useState('default');
+  const [minimumPrice, setMinimumPrice] = useState('');
+  const [maximumPrice, setMaximumPrice] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState(searchTerm);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
-const [reviews, setReviews] = useState<Record<string, string[]>>({});
-  const [reviewText, setReviewText] = useState('');
-
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editForm, setEditForm] = useState({
     name: '', price: '', rating: '', category: '', image: '', description: '',
@@ -90,6 +135,17 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
   const [adminLoading, setAdminLoading] = useState(false);
   const [wishlistActionBusy, setWishlistActionBusy] = useState<string | null>(null);
   const [wishlistActionError, setWishlistActionError] = useState('');
+
+    useEffect(() => {
+      if (!hasReviewSummaries(products) && (sortOrder === 'highest-rated' || sortOrder === 'most-reviewed')) {
+        setSortOrder('default');
+      }
+    }, [products, sortOrder]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 180);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
 
   const toggleWishlist = async (product: Product) => {
     if (!product._id) {
@@ -113,6 +169,20 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
   const isWishlisted = (product: Product) => (
     Boolean(product._id && wishlistProductIds.includes(product._id))
   );
+
+  const updateProductReviewSummary = useCallback((
+    productId: string,
+    ratingAverage: number,
+    reviewCount: number
+  ) => {
+    const summary = { ratingAverage, reviewCount };
+    setProducts(current => current.map(product => (
+      product._id === productId ? { ...product, ...summary } : product
+    )));
+    setSelectedProduct(current => (
+      current?._id === productId ? { ...current, ...summary } : current
+    ));
+  }, []);
 
   const startEditing = (product: Product) => {
     setEditingProduct(product);
@@ -156,10 +226,23 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Update failed.');
 
-      setProducts(prev => prev.map(item =>
-        item._id === editingProduct._id ? data : item
-      ));
-      if (selectedProduct?._id === editingProduct._id) setSelectedProduct(data);
+      setProducts(prev => prev.map(item => (
+        item._id === editingProduct._id
+          ? {
+            ...data,
+            ratingAverage: item.ratingAverage ?? 0,
+            reviewCount: item.reviewCount ?? 0,
+          }
+          : item
+      )));
+      setSelectedProduct(current => current && current._id === editingProduct._id
+        ? {
+          ...data,
+          ratingAverage: current.ratingAverage ?? 0,
+          reviewCount: current.reviewCount ?? 0,
+        }
+        : current
+      );
       setEditingProduct(null);
       setAdminMessage('Product updated successfully!');
     } catch (error) {
@@ -194,20 +277,42 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
 
   
 
-  // Search and category filtering
+  const categories = [...new Set(products.map(product => product.category).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  const hasReviewData = products.some(product => (product.reviewCount ?? 0) > 0);
+  const featuredProducts = [...products]
+    .filter(product => (product.reviewCount ?? 0) > 0)
+    .sort((a, b) => (b.reviewCount ?? 0) - (a.reviewCount ?? 0) ||
+      (b.ratingAverage ?? 0) - (a.ratingAverage ?? 0))
+    .slice(0, 4);
+  const searchSuggestions = debouncedSearchTerm
+    ? products
+      .filter(product => product.name.toLowerCase().includes(debouncedSearchTerm.toLowerCase()))
+      .slice(0, 8)
+    : [];
+
   const filteredProducts = products.filter((product) => {
-    const matchesSearch = product.name
-      .toLowerCase()
-      .includes(searchTerm.toLowerCase());
+    const query = debouncedSearchTerm.toLowerCase();
+    const searchableFields = [
+      product.name,
+      product.description,
+      product.category,
+      product.subcategory
+    ];
+    const matchesSearch = !query || searchableFields.some(field =>
+      field?.toLowerCase().includes(query)
+    );
 
     const matchesCategory =
       selectedCategory === 'All' ||
       product.category === selectedCategory;
 
-    return matchesSearch && matchesCategory;
+    const matchesMinimumPrice = minimumPrice === '' || product.price >= Number(minimumPrice);
+    const matchesMaximumPrice = maximumPrice === '' || product.price <= Number(maximumPrice);
+
+    return matchesSearch && matchesCategory && matchesMinimumPrice && matchesMaximumPrice;
   });
 
-  // Price sorting
   const sortedProducts = [...filteredProducts].sort((a, b) => {
     if (sortOrder === 'low-to-high') {
       return a.price - b.price;
@@ -217,131 +322,204 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
       return b.price - a.price;
     }
 
+    if (sortOrder === 'highest-rated' && hasReviewData) {
+      return (b.ratingAverage ?? 0) - (a.ratingAverage ?? 0) ||
+        (b.reviewCount ?? 0) - (a.reviewCount ?? 0);
+    }
+
+    if (sortOrder === 'most-reviewed' && hasReviewData) {
+      return (b.reviewCount ?? 0) - (a.reviewCount ?? 0);
+    }
+
     return 0;
   });
 
   return (
-<section className="products" ref={productsRef}>
+<section className="products">
+    {featuredProducts.length > 0 && (
+      <section className="featured-products" aria-labelledby="featured-products-heading">
+        <div className="featured-products-heading">
+          <div>
+            <span className="page-eyebrow">Chosen by customers</span>
+            <h2 id="featured-products-heading">Most reviewed products</h2>
+          </div>
+          <p>Based on published customer reviews.</p>
+        </div>
+        <div className="featured-product-grid">
+          {featuredProducts.map(product => (
+            <article className="featured-product-card" key={product._id || product.id}>
+              <img src={product.image} alt={product.name} />
+              <div>
+                <span className="featured-product-category">{product.category}</span>
+                <h3>{product.name}</h3>
+                <p className="featured-product-rating">
+                  <span aria-label={`${(product.ratingAverage ?? 0).toFixed(1)} out of 5 stars`}>
+                    {'★'.repeat(Math.round(product.ratingAverage ?? 0))}
+                    {'☆'.repeat(5 - Math.round(product.ratingAverage ?? 0))}
+                  </span>
+                  {(product.ratingAverage ?? 0).toFixed(1)} · {product.reviewCount} reviews
+                </p>
+                <strong>₦{product.price.toLocaleString()}</strong>
+                <button type="button" onClick={() => {
+                  setSelectedSize('');
+                  setSelectedColor('');
+                  setSelectedProduct(product);
+                }}>View product</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    )}
     <div className="shop-categories">
       <h2>Shop by Category</h2>
 
       <div className="category-cards">
-
-<div
-  className="category-card"
-  onClick={() => {
-    setSelectedCategory('Smartphones');
-    document.getElementById('product-list')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  }}
->              <img src="https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500" alt="Smartphones" />
-          <h3>Smartphones</h3>
-        </div>
-
-<div
-  className="category-card"
-  onClick={() => {
-    setSelectedCategory('Computers');
-    document.getElementById('product-list')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  }}
->
-              <img src="https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=500" alt="Laptops" />
-          <h3>Laptops</h3>
-        </div>
-
-<div
-  className="category-card"
-  onClick={() => {
-    setSelectedCategory('Audio Devices');
-    document.getElementById('product-list')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  }}
->
-              <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500" alt="Headphones" />
-          <h3>Headphones</h3>
-        </div>
-
-<div
-  className="category-card"
-  onClick={() => {
-    setSelectedCategory('Entertainment');
-    document.getElementById('product-list')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  }}
->
-              <img src="https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?w=500" alt="Televisions" />
-          <h3>Entertainment</h3>
-        </div>
-
-<div
-  className="category-card"
-  onClick={() => {
-    setSelectedCategory('Clothing');
-    document.getElementById('product-list')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  }}
->
-  <img src="https://images.unsplash.com/photo-1445205170230-053b83016050?w=500" alt="Clothing" />
-  <h3>Clothing</h3>
-</div>
-
+        {productsLoading ? (
+          <p className="category-empty" role="status">Loading product categories…</p>
+        ) : productsError ? (
+          <p className="category-empty">Categories are unavailable while the catalogue is offline.</p>
+        ) : categories.length === 0 ? (
+          <p className="category-empty">Categories will appear when products are available.</p>
+        ) : categories.map(category => (
+          <button
+            type="button"
+            className={`category-card${selectedCategory === category ? ' is-selected' : ''}`}
+            key={category}
+            onClick={() => {
+              setSelectedCategory(category);
+              document.getElementById('product-list')?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              });
+            }}
+          >
+            <h3>{category}</h3>
+            <span>{products.filter(product => product.category === category).length} products</span>
+          </button>
+        ))}
       </div>
     </div>
 
     <h2>Our Products</h2>
-      <p>Explore our latest electronics</p>
+      <p>Explore the catalogue and find the right product for you.</p>
 
-      
-
-      {/* Category filter */}
-      <select
-        value={selectedCategory}
-        onChange={(event) => setSelectedCategory(event.target.value)}
-      >
-        <option value="All">All Categories</option>
-<option value="Smartphones">Smartphones</option>
-        <option value="Computers">Computers</option>
-        <option value="Audio Devices">Audio Devices</option>
-        <option value="Entertainment">Entertainment</option>
-        <option value="Clothing">Clothing</option>
-      </select>
-
-      {/* Price sorting */}
-      <select
-        value={sortOrder}
-        onChange={(event) => setSortOrder(event.target.value)}
-      >
-        <option value="default">Sort by Price</option>
-        <option value="low-to-high">Price: Low to High</option>
-        <option value="high-to-low">Price: High to Low</option>
-      </select>
+      <div className="product-filters" aria-label="Product filters">
+        <label>
+          <span>Search products</span>
+          <input
+            className="search-input"
+            type="search"
+            list="product-search-suggestions"
+            placeholder="Search name, description, or category"
+            value={searchTerm}
+            onChange={event => onSearchChange(event.target.value)}
+            aria-label="Search products"
+          />
+          <datalist id="product-search-suggestions">
+            {searchSuggestions.map(product => (
+              <option key={product._id || product.id} value={product.name} />
+            ))}
+          </datalist>
+        </label>
+        <label>
+          <span>Category</span>
+          <select value={selectedCategory} onChange={event => setSelectedCategory(event.target.value)}>
+            <option value="All">All categories</option>
+            {categories.map(category => <option key={category} value={category}>{category}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>Minimum price (₦)</span>
+          <input
+            type="number"
+            min="0"
+            inputMode="decimal"
+            value={minimumPrice}
+            onChange={event => setMinimumPrice(event.target.value)}
+            placeholder="No minimum"
+          />
+        </label>
+        <label>
+          <span>Maximum price (₦)</span>
+          <input
+            type="number"
+            min="0"
+            inputMode="decimal"
+            value={maximumPrice}
+            onChange={event => setMaximumPrice(event.target.value)}
+            placeholder="No maximum"
+          />
+        </label>
+        <label>
+          <span>Sort by</span>
+          <select value={sortOrder} onChange={event => setSortOrder(event.target.value)}>
+            <option value="default">Featured order</option>
+            <option value="low-to-high">Price: low to high</option>
+            <option value="high-to-low">Price: high to low</option>
+            {hasReviewData && <>
+              <option value="highest-rated">Highest rated</option>
+              <option value="most-reviewed">Most reviewed</option>
+            </>}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="clear-product-filters"
+          onClick={() => {
+            onSearchChange('');
+            setSelectedCategory('All');
+            setMinimumPrice('');
+            setMaximumPrice('');
+            setSortOrder('default');
+          }}
+        >
+          Clear filters
+        </button>
+      </div>
+      <p className="product-result-count" aria-live="polite">
+        {productsLoading ? 'Loading products…' : `Showing ${sortedProducts.length} of ${products.length} products`}
+      </p>
+      {(searchTerm.trim() || selectedCategory !== 'All' || minimumPrice || maximumPrice || sortOrder !== 'default') && (
+        <div className="active-product-filters" aria-label="Active filters">
+          {searchTerm.trim() && <span>Search: “{searchTerm.trim()}”</span>}
+          {selectedCategory !== 'All' && <span>Category: {selectedCategory}</span>}
+          {minimumPrice && <span>Min: ₦{Number(minimumPrice).toLocaleString()}</span>}
+          {maximumPrice && <span>Max: ₦{Number(maximumPrice).toLocaleString()}</span>}
+          {sortOrder !== 'default' && <span>Sort: {sortOrder.replaceAll('-', ' ')}</span>}
+        </div>
+      )}
 
       {/* Product cards */}
 {wishlistActionError && <p className="wishlist-action-error" role="alert">{wishlistActionError}</p>}
+{productsError && (
+  <div className="catalogue-message catalogue-error" role="alert">
+    <p>{productsError}</p>
+    <button type="button" onClick={() => void loadProducts()}>Retry loading products</button>
+  </div>
+)}
 <div className="product-container" id="product-list">
-      {sortedProducts.length === 0 ? (
-    <p className="no-results">
-      😕 Sorry, no products found. Try another search.
-    </p>
+      {productsLoading ? (
+        <p className="catalogue-message" role="status">Loading the TechStore catalogue…</p>
+      ) : productsError ? null : sortedProducts.length === 0 ? (
+    <div className="no-results">
+      <h3>{products.length === 0 ? 'No products available yet' : 'No products match those filters'}</h3>
+      <p>{products.length === 0
+        ? 'Please check back later.'
+        : 'Try adjusting your search or clearing one or more filters.'}</p>
+      {products.length > 0 && (
+        <button type="button" className="clear-product-filters" onClick={() => {
+          onSearchChange('');
+          setSelectedCategory('All');
+          setMinimumPrice('');
+          setMaximumPrice('');
+          setSortOrder('default');
+        }}>Reset filters</button>
+      )}
+    </div>
   ) : (
     sortedProducts.map((product) => (
           <div className="product-card" key={product.id}>
-
-            <span className="product-badge">NEW</span>
-            {product.name === 'Smartphone' && (
-  <span className="sale-badge">SALE</span>
-)}
 
             <img
               src={product.image}
@@ -350,9 +528,19 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
             />
 
             <h3>{product.name}</h3>
-<p className="rating">⭐ {product.rating} / 5</p>
-<p>💬 {reviews[product.id]?.length || 0} Reviews</p>
-<p>{product.category}</p>
+            <div className="product-card-rating">
+              {(product.reviewCount ?? 0) > 0 ? (
+                <>
+                  <span className="product-stars" aria-label={`${(product.ratingAverage ?? 0).toFixed(1)} out of 5 stars`}>
+                    {'★'.repeat(Math.round(product.ratingAverage ?? 0))}
+                    {'☆'.repeat(5 - Math.round(product.ratingAverage ?? 0))}
+                  </span>
+                  <span className="product-rating-number">{(product.ratingAverage ?? 0).toFixed(1)}</span>
+                  <span className="product-review-count">({product.reviewCount})</span>
+                </>
+              ) : <span className="product-review-count">No customer reviews yet</span>}
+            </div>
+            <p className="product-card-category">{product.category}</p>
 
 {product.category === 'Clothing' && (
   <div className="clothing-product-info">
@@ -510,9 +698,17 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
                 <h2>{selectedProduct.name}</h2>
 
                 <p className="details-rating">
-                  ⭐ {selectedProduct.rating} / 5
+                  {(selectedProduct.reviewCount ?? 0) > 0 ? (
+                    <>
+                      <span className="product-stars" aria-label={`${(selectedProduct.ratingAverage ?? 0).toFixed(1)} out of 5 stars`}>
+                        {'★'.repeat(Math.round(selectedProduct.ratingAverage ?? 0))}
+                        {'☆'.repeat(5 - Math.round(selectedProduct.ratingAverage ?? 0))}
+                      </span>
+                      {(selectedProduct.ratingAverage ?? 0).toFixed(1)} / 5
+                    </>
+                  ) : <span>No customer reviews yet</span>}
                   <span>
-                    ({reviews[selectedProduct.id]?.length || 0} reviews)
+                    ({selectedProduct.reviewCount ?? 0} reviews)
                   </span>
                 </p>
 
@@ -533,11 +729,7 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
                 )}
 
                 <p className="product-availability">
-                  <span>●</span> In Stock — Ready to Ship
-                </p>
-
-                <p className="delivery-info">
-                  🚚 Delivery available across Nigeria
+                  Availability and delivery details are not currently provided.
                 </p>
 
                 {selectedProduct.category === 'Clothing' && (
@@ -629,42 +821,21 @@ const [reviews, setReviews] = useState<Record<string, string[]>>({});
                   Add to Cart
                 </button>
 
-                <textarea
-                  placeholder="Write your review..."
-                  id="review-input"
-                  value={reviewText}
-                  onChange={(event) => setReviewText(event.target.value)}
-                />
-
-                <button
-                  onClick={() => {
-                    if (reviewText.trim() === '') return;
-
-                    setReviews((prev) => ({
-                      ...prev,
-                      [selectedProduct.id]: [
-                        ...(prev[selectedProduct.id] || []),
-                        reviewText,
-                      ],
-                    }));
-
-                    setReviewText('');
-                  }}
-                >
-                  Submit Review
-                </button>
-
-                <div className="customer-reviews">
-                  <h3>Customer Reviews</h3>
-
-                  {reviews[selectedProduct.id]?.length ? (
-                    reviews[selectedProduct.id].map((review, index) => (
-                      <p key={index}>💬 {review}</p>
-                    ))
-                  ) : (
-                    <p>No reviews yet. Be the first to review!</p>
-                  )}
-                </div>
+                {selectedProduct._id ? (
+                  <ProductReviews
+                    key={selectedProduct._id}
+                    productId={selectedProduct._id}
+                    token={token || null}
+                    customerId={currentUserId ?? null}
+                    isCustomer={Boolean(isCustomer)}
+                    onLoginRequired={onReviewLoginRequired}
+                    onSummaryChange={updateProductReviewSummary}
+                  />
+                ) : (
+                  <p className="product-review-error" role="alert">
+                    Reviews are unavailable because this product has no valid ID.
+                  </p>
+                )}
 
                 <p>Category: {selectedProduct.category}</p>
 
